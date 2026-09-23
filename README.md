@@ -16,7 +16,7 @@ IXS already ships vaults and MCP tools. Most hackathon entries will wrap “depo
 
 ## Live demo
 
-Production: [https://hatrey.vercel.app](https://hatrey.vercel.app)
+Production: [https://hatrey.vercel.app](https://hatrey.vercel.app) · GitHub: [webski101/Hatrey-mine](https://github.com/webski101/Hatrey-mine)
 
 ## Run locally
 
