@@ -288,6 +288,137 @@ export function mockAllocate(input: {
   };
 }
 
+/** Coerce SERV's sometimes-loose JSON into Hatrey's decision schema. */
+function coerceDecision(raw: unknown): AllocationDecision | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+
+  const actionRaw = String(o.action ?? "").toLowerCase().replace(/\s+/g, "_");
+  const actionMap: Record<string, AllocationDecision["action"]> = {
+    allocate: "allocate",
+    hold: "hold",
+    redeem: "redeem",
+    wait_for_claim: "wait_for_claim",
+    waitforclaim: "wait_for_claim",
+    refuse: "refuse",
+  };
+  const action = actionMap[actionRaw];
+  if (!action) return null;
+
+  const vaultDetails =
+    o.vault_details && typeof o.vault_details === "object"
+      ? (o.vault_details as Record<string, unknown>)
+      : null;
+  const sizeObj =
+    o.size && typeof o.size === "object"
+      ? (o.size as Record<string, unknown>)
+      : null;
+  const claimProg =
+    o.claim_progression && typeof o.claim_progression === "object"
+      ? (o.claim_progression as Record<string, unknown>)
+      : null;
+  const settlementObj =
+    o.settlement && typeof o.settlement === "object"
+      ? (o.settlement as Record<string, unknown>)
+      : null;
+
+  let sizeUsdc: number | null = null;
+  if (typeof o.sizeUsdc === "number") sizeUsdc = o.sizeUsdc;
+  else if (typeof o.size_usdc === "number") sizeUsdc = o.size_usdc;
+  else if (sizeObj) {
+    const n = Number(sizeObj.allocated ?? sizeObj.requested ?? sizeObj.usdc);
+    sizeUsdc = Number.isFinite(n) ? n : null;
+  }
+
+  const reasons = Array.isArray(o.reasons)
+    ? o.reasons.map(String).filter(Boolean)
+    : [];
+  if (reasons.length === 0) {
+    reasons.push("SERV returned a decision without reasons.");
+  }
+
+  let settlement: AllocationDecision["settlement"] = null;
+  const settlementRaw = settlementObj
+    ? String(settlementObj.status ?? settlementObj.type ?? "")
+    : typeof o.settlement === "string"
+      ? o.settlement
+      : "";
+  if (
+    settlementRaw === "sync" ||
+    settlementRaw === "async-erc7540" ||
+    settlementRaw === "queued" ||
+    settlementRaw === "unknown"
+  ) {
+    settlement = settlementRaw;
+  } else if (
+    settlementRaw &&
+    settlementRaw !== "none" &&
+    settlementRaw !== "null"
+  ) {
+    settlement = "unknown";
+  }
+
+  const nextClaimStep =
+    o.nextClaimStep != null
+      ? String(o.nextClaimStep)
+      : claimProg?.next_step != null
+        ? String(claimProg.next_step)
+        : null;
+
+  const checksRaw =
+    o.mandateChecks && typeof o.mandateChecks === "object"
+      ? (o.mandateChecks as Record<string, unknown>)
+      : o.mandate_checks && typeof o.mandate_checks === "object"
+        ? (o.mandate_checks as Record<string, unknown>)
+        : {};
+
+  const boolish = (v: unknown, fallback: boolean) => {
+    if (typeof v === "boolean") return v;
+    if (v && typeof v === "object" && "met" in (v as object)) {
+      return Boolean((v as { met: unknown }).met);
+    }
+    return fallback;
+  };
+
+  const candidate = {
+    action,
+    vaultId:
+      o.vaultId != null
+        ? String(o.vaultId)
+        : o.vault_id != null
+          ? String(o.vault_id)
+          : null,
+    vaultName:
+      o.vaultName != null
+        ? String(o.vaultName)
+        : o.vault_name != null
+          ? String(o.vault_name)
+          : vaultDetails?.name != null
+            ? String(vaultDetails.name)
+            : null,
+    sizeUsdc,
+    reasons,
+    settlement,
+    nextClaimStep,
+    mandateChecks: {
+      bufferOk: boolish(checksRaw.bufferOk ?? checksRaw.buffer_ok, true),
+      ticketOk: boolish(checksRaw.ticketOk ?? checksRaw.ticket_ok, true),
+      whitelistOk: boolish(
+        checksRaw.whitelistOk ?? checksRaw.whitelist_ok,
+        true,
+      ),
+      rwaCapOk: boolish(checksRaw.rwaCapOk ?? checksRaw.rwa_cap_ok, true),
+    },
+    confidence: Math.min(
+      1,
+      Math.max(0, Number(o.confidence ?? 0.7) || 0.7),
+    ),
+  };
+
+  const parsed = AllocationDecisionSchema.safeParse(candidate);
+  return parsed.success ? parsed.data : null;
+}
+
 export async function allocateWithServ(input: {
   prompt: string;
   mandate: Mandate;
@@ -311,9 +442,7 @@ Hard rules:
 2. Refuse if liquidity buffer would break, ticket size exceeds max, RWA % cap would break, or vault requires whitelist while permissionlessOnly is true.
 3. Never treat queued ERC-7540 / async deposits or redeems as settled cash. Prefer wait_for_claim when a claim is outstanding.
 4. Prefer permissionless vaults when mandate.permissionlessOnly is true.
-5. Output ONLY valid JSON matching the schema. No markdown.
-
-Schema:
+5. Output ONLY a flat JSON object with EXACTLY these keys (no nested objects except mandateChecks, no markdown):
 {
   "action": "allocate" | "hold" | "redeem" | "wait_for_claim" | "refuse",
   "vaultId": string | null,
@@ -382,13 +511,19 @@ Schema:
     });
 
     const text = completion.choices[0]?.message?.content ?? "{}";
-    const parsed = AllocationDecisionSchema.safeParse(JSON.parse(text));
-    if (!parsed.success) {
+    let raw: unknown = {};
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      raw = {};
+    }
+    const decision = coerceDecision(raw);
+    if (!decision) {
       const mock = mockAllocate(input);
       return { ...mock, source: "mock", shadowAgent: "exhausted" };
     }
     return {
-      decision: parsed.data,
+      decision,
       shadowAgent: "passed",
       source: "serv",
     };
