@@ -347,11 +347,26 @@ Hard rules:
     } catch {
       raw = {};
     }
-    const clearance = coerceClearance(raw);
+    let clearance = coerceClearance(raw);
     if (!clearance) {
       const mock = mockClear(input);
       return { ...mock, source: "mock", shadowAgent: "exhausted" };
     }
+
+    // Hard rails the model cannot soft-cap around.
+    const mock = mockClear(input);
+    const mustDeny =
+      mock.clearance.verdict === "deny" &&
+      (!mock.clearance.policyChecks.merchantOk ||
+        !mock.clearance.policyChecks.tipOk);
+    if (mustDeny) {
+      clearance = {
+        ...mock.clearance,
+        confidence: Math.max(clearance.confidence, mock.clearance.confidence),
+      };
+      return { clearance, shadowAgent: "revised", source: "serv" };
+    }
+
     // Prefer concrete mock reasons when SERV returns an empty/placeholder trail.
     const weakReasons =
       clearance.reasons.length === 0 ||
@@ -359,11 +374,11 @@ Hard rules:
         /without reasons|json only|as instructed/i.test(r),
       );
     if (weakReasons) {
-      const mock = mockClear(input);
-      clearance.reasons = mock.clearance.reasons;
-      if (!clearance.passportNote) {
-        clearance.passportNote = mock.clearance.passportNote;
-      }
+      clearance = {
+        ...clearance,
+        reasons: mock.clearance.reasons,
+        passportNote: clearance.passportNote ?? mock.clearance.passportNote,
+      };
     }
     return { clearance, shadowAgent: "passed", source: "serv" };
   } catch {
