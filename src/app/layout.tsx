@@ -1,21 +1,23 @@
 import type { Metadata } from "next";
-import { Fraunces, Figtree } from "next/font/google";
+import { Syne, IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
 
-const display = Fraunces({
-  variable: "--font-hatrey-display",
+const display = Syne({
+  variable: "--font-brih-display",
   subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
 });
 
-const sans = Figtree({
-  variable: "--font-hatrey-sans",
+const sans = IBM_Plex_Sans({
+  variable: "--font-brih-sans",
   subsets: ["latin"],
+  weight: ["400", "500", "600"],
 });
 
 export const metadata: Metadata = {
-  title: "Hatrey — IXS RWA desk for agent treasuries",
+  title: "Brih — agent spend preflight",
   description:
-    "Mandate-gated allocator for licensed IXS RWA vaults. SERV decides. Settlement-aware. Built for OpenServ Hackathon Edition 01.",
+    "Before an agent pays, Brih returns ALLOW / CAP / DENY. SERV reasons the policy; Kite Passport enforces session limits. Built for OpenServ Hackathon 02.",
 };
 
 export default function RootLayout({

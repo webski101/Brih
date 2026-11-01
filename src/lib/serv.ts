@@ -1,479 +1,309 @@
 import OpenAI from "openai";
 import {
-  AllocationDecisionSchema,
-  type AllocationDecision,
-  type ClaimRequest,
-  type HatreyVault,
-  type Mandate,
+  ClearanceSchema,
+  type Clearance,
+  type PaymentIntent,
+  type Policy,
+  type PassportSession,
 } from "@/lib/types";
+import { evaluatePassport } from "@/lib/kite";
 
 const SERV_BASE = "https://inference-api.openserv.ai/v1";
 
 function getClient(): OpenAI | null {
   const key = process.env.SERV_API_KEY;
   if (!key) return null;
-  return new OpenAI({
-    apiKey: key,
-    baseURL: SERV_BASE,
-  });
+  return new OpenAI({ apiKey: key, baseURL: SERV_BASE });
 }
 
 export function hasServKey(): boolean {
   return Boolean(process.env.SERV_API_KEY);
 }
 
-function allocatableUsdc(mandate: Mandate): number {
-  return Math.max(0, mandate.idleUsdc - mandate.liquidityBufferUsdc);
+function parseList(raw: string): string[] {
+  return raw
+    .split(/[,;\n]/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
 }
 
-function maxRwaBudget(mandate: Mandate): number {
-  return (mandate.idleUsdc * mandate.maxRwaPercent) / 100;
-}
-
-export function mockAllocate(input: {
-  prompt: string;
-  mandate: Mandate;
-  vaults: HatreyVault[];
-  claims: ClaimRequest[];
+export function mockClear(input: {
+  intent: PaymentIntent;
+  policy: Policy;
+  passport: PassportSession;
+  spentTodayUsdc: number;
 }): {
-  decision: AllocationDecision;
+  clearance: Clearance;
   shadowAgent: "passed" | "revised" | "skipped" | "exhausted";
 } {
-  const { prompt, mandate, vaults, claims } = input;
-  const lower = prompt.toLowerCase();
-  const openClaims = claims.filter((c) => c.status !== "settled");
+  const { intent, policy, passport, spentTodayUsdc } = input;
+  const merchant = intent.merchantId.trim().toLowerCase();
+  const allowed = parseList(policy.allowedMerchants);
+  const denied = parseList(policy.deniedMerchants);
+  const passportGate = evaluatePassport({
+    amountUsdc: intent.amountUsdc,
+    session: passport,
+  });
 
-  if (openClaims.some((c) => c.status === "claimable")) {
-    const claim = openClaims.find((c) => c.status === "claimable")!;
+  const merchantOk =
+    !denied.includes(merchant) &&
+    (policy.allowUnknownMerchants || allowed.includes(merchant));
+  const tipOk =
+    intent.category !== "tip" || intent.amountUsdc <= policy.maxTipUsdc;
+  const ticketOk = intent.amountUsdc <= policy.maxTicketUsdc;
+  const dailyRemaining = Math.max(0, policy.dailyCapUsdc - spentTodayUsdc);
+  const dailyOk = intent.amountUsdc <= dailyRemaining;
+
+  if (!merchantOk) {
     return {
       shadowAgent: "passed",
-      decision: {
-        action: "wait_for_claim",
-        vaultId: claim.vaultId,
-        vaultName: claim.vaultName,
-        sizeUsdc: null,
+      clearance: {
+        verdict: "deny",
+        approvedAmountUsdc: null,
         reasons: [
-          "A claimable settlement is outstanding — capital is not idle cash until claimed.",
-          "Hatrey refuses new allocate/redeem while a claim step is ready.",
+          denied.includes(merchant)
+            ? `Merchant "${intent.merchantId}" is on the deny list.`
+            : `Merchant "${intent.merchantId}" is not allowlisted.`,
+          "Brih refuses unknown or blocked payees before Passport is asked to sign.",
         ],
-        settlement: claim.settlement,
-        nextClaimStep: `Call vault_build_claim_${claim.kind} for request ${claim.id}`,
-        mandateChecks: {
-          bufferOk: true,
-          ticketOk: true,
-          whitelistOk: true,
-          rwaCapOk: true,
+        policyChecks: {
+          dailyOk,
+          ticketOk,
+          merchantOk: false,
+          tipOk,
+          passportOk: passportGate.ok,
         },
+        passportNote: passportGate.note,
+        confidence: 0.96,
+      },
+    };
+  }
+
+  if (!tipOk) {
+    return {
+      shadowAgent: "passed",
+      clearance: {
+        verdict: "deny",
+        approvedAmountUsdc: null,
+        reasons: [
+          `Tip of $${intent.amountUsdc} exceeds max tip $${policy.maxTipUsdc}.`,
+        ],
+        policyChecks: {
+          dailyOk,
+          ticketOk,
+          merchantOk,
+          tipOk: false,
+          passportOk: passportGate.ok,
+        },
+        passportNote: passportGate.note,
         confidence: 0.94,
       },
     };
   }
 
-  if (openClaims.some((c) => c.status === "requested") && /redeem|withdraw/i.test(prompt)) {
-    const claim = openClaims.find((c) => c.status === "requested")!;
+  if (!ticketOk || !dailyOk || !passportGate.ok) {
+    const candidates = [
+      policy.maxTicketUsdc,
+      dailyRemaining,
+      passport.maxPerTxUsdc,
+      passport.remainingUsdc,
+    ].filter((n) => n > 0);
+    const capped = Math.min(intent.amountUsdc, ...candidates);
+    if (capped > 0 && capped < intent.amountUsdc) {
+      return {
+        shadowAgent: "passed",
+        clearance: {
+          verdict: "cap",
+          approvedAmountUsdc: Number(capped.toFixed(2)),
+          reasons: [
+            `Requested $${intent.amountUsdc} exceeds a hard limit.`,
+            `Brih caps the payment to $${capped.toFixed(2)} so the agent can still proceed safely.`,
+            passportGate.note,
+          ],
+          policyChecks: {
+            dailyOk,
+            ticketOk,
+            merchantOk,
+            tipOk,
+            passportOk: passportGate.ok,
+          },
+          passportNote: passportGate.note,
+          confidence: 0.91,
+        },
+      };
+    }
     return {
       shadowAgent: "passed",
-      decision: {
-        action: "wait_for_claim",
-        vaultId: claim.vaultId,
-        vaultName: claim.vaultName,
-        sizeUsdc: null,
+      clearance: {
+        verdict: "deny",
+        approvedAmountUsdc: null,
         reasons: [
-          "Prior request still in queue. Async capital is not spendable liquidity.",
-          "Poll vault_request_status before treating funds as available.",
+          !ticketOk
+            ? `Amount exceeds max ticket $${policy.maxTicketUsdc}.`
+            : !dailyOk
+              ? `Only $${dailyRemaining.toFixed(2)} remains on today's policy cap.`
+              : passportGate.note,
         ],
-        settlement: claim.settlement,
-        nextClaimStep: "Wait until status is claimable, then build claim tx",
-        mandateChecks: {
-          bufferOk: true,
-          ticketOk: true,
-          whitelistOk: true,
-          rwaCapOk: true,
-        },
-        confidence: 0.9,
-      },
-    };
-  }
-
-  const eligible = vaults.filter((v) => {
-    if (v.status !== "active") return false;
-    if (mandate.permissionlessOnly && v.requiresWhitelist) return false;
-    return true;
-  });
-
-  if (/hold|wait|do nothing|don't|dont/i.test(lower)) {
-    return {
-      shadowAgent: "passed",
-      decision: {
-        action: "hold",
-        vaultId: null,
-        vaultName: null,
-        sizeUsdc: null,
-        reasons: [
-          "Operator asked to hold.",
-          "Liquidity buffer and RWA cap remain unchanged.",
-        ],
-        settlement: null,
-        nextClaimStep: null,
-        mandateChecks: {
-          bufferOk: true,
-          ticketOk: true,
-          whitelistOk: true,
-          rwaCapOk: true,
-        },
-        confidence: 0.88,
-      },
-    };
-  }
-
-  if (eligible.length === 0) {
-    return {
-      shadowAgent: "passed",
-      decision: {
-        action: "refuse",
-        vaultId: null,
-        vaultName: null,
-        sizeUsdc: null,
-        reasons: [
-          "No vaults pass the mandate (permissionless-only / active filter).",
-          "KYC vaults are visible but Hatrey will not allocate into them under this mandate.",
-        ],
-        settlement: null,
-        nextClaimStep: null,
-        mandateChecks: {
-          bufferOk: true,
-          ticketOk: true,
-          whitelistOk: false,
-          rwaCapOk: true,
-        },
-        confidence: 0.95,
-      },
-    };
-  }
-
-  const requestedMatch = lower.match(/\$?\s*([\d,]+(?:\.\d+)?)\s*(k|m)?/i);
-  let requested = allocatableUsdc(mandate);
-  if (requestedMatch) {
-    let n = Number(requestedMatch[1].replace(/,/g, ""));
-    const unit = requestedMatch[2]?.toLowerCase();
-    if (unit === "k") n *= 1000;
-    if (unit === "m") n *= 1_000_000;
-    if (Number.isFinite(n) && n > 0) requested = n;
-  }
-
-  const bufferOk =
-    mandate.idleUsdc - Math.min(requested, mandate.maxTicketUsdc) >=
-    mandate.liquidityBufferUsdc;
-  const ticketOk = requested <= mandate.maxTicketUsdc;
-  const size = Math.min(
-    requested,
-    mandate.maxTicketUsdc,
-    allocatableUsdc(mandate),
-    maxRwaBudget(mandate),
-  );
-  const rwaCapOk = size <= maxRwaBudget(mandate) + 0.01;
-
-  if (!bufferOk || size <= 0) {
-    return {
-      shadowAgent: "revised",
-      decision: {
-        action: "refuse",
-        vaultId: null,
-        vaultName: null,
-        sizeUsdc: null,
-        reasons: [
-          `Liquidity buffer of $${mandate.liquidityBufferUsdc.toLocaleString()} would be breached.`,
-          "Hatrey refuses rather than maximize yield.",
-        ],
-        settlement: null,
-        nextClaimStep: null,
-        mandateChecks: {
-          bufferOk: false,
+        policyChecks: {
+          dailyOk,
           ticketOk,
-          whitelistOk: true,
-          rwaCapOk,
+          merchantOk,
+          tipOk,
+          passportOk: passportGate.ok,
         },
-        confidence: 0.97,
-      },
-    };
-  }
-
-  if (!ticketOk) {
-    return {
-      shadowAgent: "revised",
-      decision: {
-        action: "refuse",
-        vaultId: eligible[0].id,
-        vaultName: eligible[0].name,
-        sizeUsdc: null,
-        reasons: [
-          `Requested size exceeds max ticket $${mandate.maxTicketUsdc.toLocaleString()}.`,
-          "Split into smaller tickets or raise the mandate ceiling.",
-        ],
-        settlement: eligible[0].settlement,
-        nextClaimStep: null,
-        mandateChecks: {
-          bufferOk,
-          ticketOk: false,
-          whitelistOk: !eligible[0].requiresWhitelist,
-          rwaCapOk,
-        },
+        passportNote: passportGate.note,
         confidence: 0.93,
-      },
-    };
-  }
-
-  // Prefer permissionless with higher pps when available
-  const vault = [...eligible].sort((a, b) => {
-    const pa = a.pricePerShare ?? 1;
-    const pb = b.pricePerShare ?? 1;
-    return pb - pa;
-  })[0];
-
-  if (/redeem|withdraw|exit/i.test(lower)) {
-    return {
-      shadowAgent: "passed",
-      decision: {
-        action: "redeem",
-        vaultId: vault.id,
-        vaultName: vault.name,
-        sizeUsdc: Math.min(size, 1000),
-        reasons: [
-          "Operator requested an exit path.",
-          "Redeem queues shares — funds are not back until settlement/claim completes.",
-        ],
-        settlement: vault.settlement,
-        nextClaimStep:
-          vault.settlement === "async-erc7540"
-            ? "After queue confirms, poll status then vault_build_claim_redeem"
-            : "Queued redeem finalizes on vault cycle — do not report as settled on submit",
-        mandateChecks: {
-          bufferOk: true,
-          ticketOk: true,
-          whitelistOk: !vault.requiresWhitelist,
-          rwaCapOk: true,
-        },
-        confidence: 0.86,
       },
     };
   }
 
   return {
     shadowAgent: "passed",
-    decision: {
-      action: "allocate",
-      vaultId: vault.id,
-      vaultName: vault.name,
-      sizeUsdc: Number(size.toFixed(2)),
+    clearance: {
+      verdict: "allow",
+      approvedAmountUsdc: intent.amountUsdc,
       reasons: [
-        `Parks $${size.toLocaleString()} idle USDC under the RWA cap (${mandate.maxRwaPercent}%).`,
-        vault.requiresWhitelist
-          ? "Vault is whitelisted-eligible for this mandate."
-          : "Permissionless vault — no KYC gate for agent deposit.",
-        `Settlement is ${vault.settlement}; do not treat shares as liquid until claim/settle.`,
+        "Merchant is allowlisted and amount fits policy + Passport limits.",
+        `$${dailyRemaining.toFixed(2)} remains on today's policy cap after this payment.`,
       ],
-      settlement: vault.settlement,
-      nextClaimStep:
-        vault.settlement === "sync"
-          ? null
-          : "After deposit tx confirms, poll vault_request_status; claim when claimable",
-      mandateChecks: {
-        bufferOk: true,
+      policyChecks: {
+        dailyOk: true,
         ticketOk: true,
-        whitelistOk: !vault.requiresWhitelist,
-        rwaCapOk: true,
+        merchantOk: true,
+        tipOk: true,
+        passportOk: true,
       },
-      confidence: 0.91,
+      passportNote: passportGate.note,
+      confidence: 0.9,
     },
   };
 }
 
-/** Coerce SERV's sometimes-loose JSON into Hatrey's decision schema. */
-function coerceDecision(raw: unknown): AllocationDecision | null {
+function coerceClearance(raw: unknown): Clearance | null {
   if (!raw || typeof raw !== "object") return null;
   const o = raw as Record<string, unknown>;
-
-  const actionRaw = String(o.action ?? "").toLowerCase().replace(/\s+/g, "_");
-  const actionMap: Record<string, AllocationDecision["action"]> = {
-    allocate: "allocate",
-    hold: "hold",
-    redeem: "redeem",
-    wait_for_claim: "wait_for_claim",
-    waitforclaim: "wait_for_claim",
-    refuse: "refuse",
+  const verdictRaw = String(o.verdict ?? o.action ?? "")
+    .toLowerCase()
+    .replace(/\s+/g, "_");
+  const verdictMap: Record<string, Clearance["verdict"]> = {
+    allow: "allow",
+    approve: "allow",
+    go: "allow",
+    cap: "cap",
+    reduce: "cap",
+    deny: "deny",
+    refuse: "deny",
+    block: "deny",
+    no_go: "deny",
+    nogo: "deny",
   };
-  const action = actionMap[actionRaw];
-  if (!action) return null;
+  const verdict = verdictMap[verdictRaw];
+  if (!verdict) return null;
 
-  const vaultDetails =
-    o.vault_details && typeof o.vault_details === "object"
-      ? (o.vault_details as Record<string, unknown>)
-      : null;
-  const sizeObj =
-    o.size && typeof o.size === "object"
-      ? (o.size as Record<string, unknown>)
-      : null;
-  const claimProg =
-    o.claim_progression && typeof o.claim_progression === "object"
-      ? (o.claim_progression as Record<string, unknown>)
-      : null;
-  const settlementObj =
-    o.settlement && typeof o.settlement === "object"
-      ? (o.settlement as Record<string, unknown>)
-      : null;
+  const checks =
+    o.policyChecks && typeof o.policyChecks === "object"
+      ? (o.policyChecks as Record<string, unknown>)
+      : o.policy_checks && typeof o.policy_checks === "object"
+        ? (o.policy_checks as Record<string, unknown>)
+        : {};
 
-  let sizeUsdc: number | null = null;
-  if (typeof o.sizeUsdc === "number") sizeUsdc = o.sizeUsdc;
-  else if (typeof o.size_usdc === "number") sizeUsdc = o.size_usdc;
-  else if (sizeObj) {
-    const n = Number(sizeObj.allocated ?? sizeObj.requested ?? sizeObj.usdc);
-    sizeUsdc = Number.isFinite(n) ? n : null;
-  }
+  const boolish = (v: unknown, fallback: boolean) =>
+    typeof v === "boolean" ? v : fallback;
 
   const reasons = Array.isArray(o.reasons)
     ? o.reasons.map(String).filter(Boolean)
     : [];
-  if (reasons.length === 0) {
-    reasons.push("SERV returned a decision without reasons.");
-  }
+  if (reasons.length === 0) reasons.push("SERV returned a clearance without reasons.");
 
-  let settlement: AllocationDecision["settlement"] = null;
-  const settlementRaw = settlementObj
-    ? String(settlementObj.status ?? settlementObj.type ?? "")
-    : typeof o.settlement === "string"
-      ? o.settlement
-      : "";
-  if (
-    settlementRaw === "sync" ||
-    settlementRaw === "async-erc7540" ||
-    settlementRaw === "queued" ||
-    settlementRaw === "unknown"
-  ) {
-    settlement = settlementRaw;
-  } else if (
-    settlementRaw &&
-    settlementRaw !== "none" &&
-    settlementRaw !== "null"
-  ) {
-    settlement = "unknown";
-  }
-
-  const nextClaimStep =
-    o.nextClaimStep != null
-      ? String(o.nextClaimStep)
-      : claimProg?.next_step != null
-        ? String(claimProg.next_step)
+  const approved =
+    typeof o.approvedAmountUsdc === "number"
+      ? o.approvedAmountUsdc
+      : typeof o.approved_amount_usdc === "number"
+        ? o.approved_amount_usdc
         : null;
 
-  const checksRaw =
-    o.mandateChecks && typeof o.mandateChecks === "object"
-      ? (o.mandateChecks as Record<string, unknown>)
-      : o.mandate_checks && typeof o.mandate_checks === "object"
-        ? (o.mandate_checks as Record<string, unknown>)
-        : {};
-
-  const boolish = (v: unknown, fallback: boolean) => {
-    if (typeof v === "boolean") return v;
-    if (v && typeof v === "object" && "met" in (v as object)) {
-      return Boolean((v as { met: unknown }).met);
-    }
-    return fallback;
-  };
-
   const candidate = {
-    action,
-    vaultId:
-      o.vaultId != null
-        ? String(o.vaultId)
-        : o.vault_id != null
-          ? String(o.vault_id)
-          : null,
-    vaultName:
-      o.vaultName != null
-        ? String(o.vaultName)
-        : o.vault_name != null
-          ? String(o.vault_name)
-          : vaultDetails?.name != null
-            ? String(vaultDetails.name)
-            : null,
-    sizeUsdc,
+    verdict,
+    approvedAmountUsdc: approved,
     reasons,
-    settlement,
-    nextClaimStep,
-    mandateChecks: {
-      bufferOk: boolish(checksRaw.bufferOk ?? checksRaw.buffer_ok, true),
-      ticketOk: boolish(checksRaw.ticketOk ?? checksRaw.ticket_ok, true),
-      whitelistOk: boolish(
-        checksRaw.whitelistOk ?? checksRaw.whitelist_ok,
-        true,
-      ),
-      rwaCapOk: boolish(checksRaw.rwaCapOk ?? checksRaw.rwa_cap_ok, true),
+    policyChecks: {
+      dailyOk: boolish(checks.dailyOk ?? checks.daily_ok, true),
+      ticketOk: boolish(checks.ticketOk ?? checks.ticket_ok, true),
+      merchantOk: boolish(checks.merchantOk ?? checks.merchant_ok, true),
+      tipOk: boolish(checks.tipOk ?? checks.tip_ok, true),
+      passportOk: boolish(checks.passportOk ?? checks.passport_ok, true),
     },
-    confidence: Math.min(
-      1,
-      Math.max(0, Number(o.confidence ?? 0.7) || 0.7),
-    ),
+    passportNote:
+      o.passportNote != null
+        ? String(o.passportNote)
+        : o.passport_note != null
+          ? String(o.passport_note)
+          : null,
+    confidence: Math.min(1, Math.max(0, Number(o.confidence ?? 0.7) || 0.7)),
   };
 
-  const parsed = AllocationDecisionSchema.safeParse(candidate);
+  const parsed = ClearanceSchema.safeParse(candidate);
   return parsed.success ? parsed.data : null;
 }
 
-export async function allocateWithServ(input: {
-  prompt: string;
-  mandate: Mandate;
-  vaults: HatreyVault[];
-  claims: ClaimRequest[];
+export async function clearWithServ(input: {
+  intent: PaymentIntent;
+  policy: Policy;
+  passport: PassportSession;
+  spentTodayUsdc: number;
 }): Promise<{
-  decision: AllocationDecision;
+  clearance: Clearance;
   shadowAgent: "passed" | "revised" | "skipped" | "exhausted";
   source: "serv" | "mock";
 }> {
   const client = getClient();
   if (!client) {
-    const mock = mockAllocate(input);
+    const mock = mockClear(input);
     return { ...mock, source: "mock" };
   }
 
-  const system = `You are Hatrey, a fiduciary desk for agent treasuries allocating idle USDC into licensed IXS RWA vaults.
+  const passportGate = evaluatePassport({
+    amountUsdc: input.intent.amountUsdc,
+    session: input.passport,
+  });
+
+  const system = `You are Brih, a fiduciary spend gate for AI agents.
+
+Before any agent payment moves, return ALLOW, CAP, or DENY.
 
 Hard rules:
-1. Never maximize yield at the expense of the mandate.
-2. Refuse if liquidity buffer would break, ticket size exceeds max, RWA % cap would break, or vault requires whitelist while permissionlessOnly is true.
-3. Never treat queued ERC-7540 / async deposits or redeems as settled cash. Prefer wait_for_claim when a claim is outstanding.
-4. Prefer permissionless vaults when mandate.permissionlessOnly is true.
-5. Output ONLY a flat JSON object with EXACTLY these keys (no nested objects except mandateChecks, no markdown):
+1. Deny blocked or unknown merchants unless policy.allowUnknownMerchants is true.
+2. Deny tips above policy.maxTipUsdc.
+3. Cap or deny when amount exceeds maxTicketUsdc, remaining daily cap, or Passport limits.
+4. Prefer CAP with approvedAmountUsdc when a lower safe amount still works.
+5. Passport limits are hard: maxPerTx and remaining session budget.
+6. Output ONLY flat JSON with EXACTLY these keys:
 {
-  "action": "allocate" | "hold" | "redeem" | "wait_for_claim" | "refuse",
-  "vaultId": string | null,
-  "vaultName": string | null,
-  "sizeUsdc": number | null,
+  "verdict": "allow" | "cap" | "deny",
+  "approvedAmountUsdc": number | null,
   "reasons": string[],
-  "settlement": "sync" | "async-erc7540" | "queued" | "unknown" | null,
-  "nextClaimStep": string | null,
-  "mandateChecks": {
-    "bufferOk": boolean,
+  "policyChecks": {
+    "dailyOk": boolean,
     "ticketOk": boolean,
-    "whitelistOk": boolean,
-    "rwaCapOk": boolean
+    "merchantOk": boolean,
+    "tipOk": boolean,
+    "passportOk": boolean
   },
+  "passportNote": string | null,
   "confidence": number
 }`;
 
   const user = JSON.stringify(
     {
-      operatorPrompt: input.prompt,
-      mandate: input.mandate,
-      vaults: input.vaults.map((v) => ({
-        id: v.id,
-        name: v.name,
-        requiresWhitelist: v.requiresWhitelist,
-        settlement: v.settlement,
-        pricePerShare: v.pricePerShare,
-        chainName: v.chainName,
-        status: v.status,
-      })),
-      openClaims: input.claims.filter((c) => c.status !== "settled"),
+      intent: input.intent,
+      policy: input.policy,
+      spentTodayUsdc: input.spentTodayUsdc,
+      dailyRemainingUsdc: Math.max(
+        0,
+        input.policy.dailyCapUsdc - input.spentTodayUsdc,
+      ),
+      passport: input.passport,
+      passportGate,
     },
     null,
     2,
@@ -493,14 +323,14 @@ Hard rules:
           type: "function",
           function: {
             name: "serv_shadow_agent",
-            description: "Validate fiduciary output",
+            description: "Validate fiduciary spend clearance",
             parameters: {
               type: "object",
               properties: {
                 hint: {
                   type: "string",
                   default:
-                    "Refuse if mandate breaks, whitelist unmet, or a claim is still outstanding. Never imply queued capital is settled.",
+                    "Deny unknown/blocked merchants and over-limit tips. Cap when a lower amount still fits. Keep the flat JSON schema exactly.",
                 },
                 max_iterations: { type: "integer", default: 3 },
               },
@@ -517,18 +347,14 @@ Hard rules:
     } catch {
       raw = {};
     }
-    const decision = coerceDecision(raw);
-    if (!decision) {
-      const mock = mockAllocate(input);
+    const clearance = coerceClearance(raw);
+    if (!clearance) {
+      const mock = mockClear(input);
       return { ...mock, source: "mock", shadowAgent: "exhausted" };
     }
-    return {
-      decision,
-      shadowAgent: "passed",
-      source: "serv",
-    };
+    return { clearance, shadowAgent: "passed", source: "serv" };
   } catch {
-    const mock = mockAllocate(input);
+    const mock = mockClear(input);
     return { ...mock, source: "mock" };
   }
 }

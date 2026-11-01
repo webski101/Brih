@@ -1,11 +1,11 @@
 {
-  "name": "hatrey",
+  "name": "brih",
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 43131 -H 0.0.0.0",
+    "dev": "next dev -p 43141 -H 0.0.0.0",
     "build": "next build",
-    "start": "next start -p 43131 -H 0.0.0.0",
+    "start": "next start -p 43141 -H 0.0.0.0",
     "lint": "eslint"
   },
   "dependencies": {
@@ -32,5 +32,5 @@
     "tailwindcss": "^4",
     "typescript": "^5"
   },
-  "description": "Hatrey — mandate-gated RWA treasury desk for OpenServ IXS Vaults track"
+  "description": "Brih — agent spend preflight. SERV decides ALLOW / CAP / DENY; Kite Passport enforces limits. Built for OpenServ Hackathon 02."
 }

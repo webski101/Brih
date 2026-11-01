@@ -1,5 +1,5 @@
-import { HatreyDesk } from "@/components/hatrey-desk";
+import { BrihDesk } from "@/components/brih-desk";
 
 export default function Home() {
-  return <HatreyDesk />;
+  return <BrihDesk />;
 }

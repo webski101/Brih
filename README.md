@@ -1,22 +1,22 @@
-# Hatrey
+# Brih
 
-Mandate-gated RWA treasury desk for the **OpenServ Hackathon Edition 01 — IXS Vaults** track.
+Agent spend preflight for **OpenServ Hackathon 02** (Kite track).
 
-Hatrey is a fiduciary for **agent treasuries**. An operator writes a mandate (idle USDC, RWA cap, liquidity buffer, permissionless-only, max ticket). **SERV Reasoning** decides `allocate` / `hold` / `redeem` / `wait_for_claim` / `refuse`. **IXS** REST + MCP supply live vaults and unsigned deposit/redeem calldata. Hatrey never treats a queued ERC-7540 request as cash.
+Before an AI agent pays anyone, **Brih** returns **ALLOW / CAP / DENY**.
 
-## Why this exists
+- **SERV Reasoning** reads your policy and returns a structured clearance
+- **Kite Passport** session limits (budget, max per tx) are enforced as hard rails
+- Every attempt writes an auditable receipt
 
-IXS already ships vaults and MCP tools. Most hackathon entries will wrap “deposit USDC.” Hatrey is the missing **policy + settlement-aware allocator + audit ledger + paid quote API**.
+## Live idea
+
+Most agent wallets either over-trust the model or drown you in chat. Brih is a gate: intent in, verdict out.
 
 ## Stack
 
 - Next.js (App Router) + TypeScript + Tailwind + shadcn/ui
-- SERV Reasoning API (`inference-api.openserv.ai`) with `serv_shadow_agent` + `serv_prompt_guard`
-- IXS Vault REST (`/vaults`) and MCP (`/mcp`)
-
-## Live demo
-
-Production: [https://hatrey.vercel.app](https://hatrey.vercel.app) · GitHub: [webski101/Hatrey](https://github.com/webski101/Hatrey)
+- SERV Reasoning API (`inference-api.openserv.ai`) with Prompt Guard + Shadow Agent
+- Kite Passport model (mock session now; MCP/OAuth-ready shape)
 
 ## Run locally
 
@@ -26,41 +26,34 @@ cp .env.example .env.local   # optional SERV_API_KEY
 npm run dev
 ```
 
-Open [http://127.0.0.1:43131](http://127.0.0.1:43131).
+Open [http://127.0.0.1:43141](http://127.0.0.1:43141).
 
-Without `SERV_API_KEY`, Hatrey uses a deterministic mock reasoner so the desk stays fully demoable.
+Without `SERV_API_KEY`, Brih uses a deterministic mock clearer so the demo still works.
 
 ## Environment
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `SERV_API_KEY` | No | OpenServ console API key. Enables live SERV + shadow agent. |
-| `SERV_MODEL` | No | Defaults to `gpt-5.4-mini`. |
-| `IXS_API_BASE_URL` | No | Defaults to `https://api-v2.ixs.finance`. |
-| `IXS_MCP_URL` | No | Defaults to `https://api-v2.ixs.finance/mcp`. |
-
-## Desk surfaces
-
-1. **Mandate** — sliders + permissionless switch; surfaces rule conflicts.
-2. **Allocator** — chat the desk; refusals and claim waits are first-class.
-3. **Vault board** — live IXS vaults (permissionless vs KYC, settlement).
-4. **Claim queue** — demo async settlement; advance claims to see Hatrey block allocates.
-5. **Decision ledger** — every ask with mandate checks + unsigned tx steps.
-6. **Revenue** — `POST /api/quote` returns HTTP 402 until `X-Hatrey-Paid: demo`.
+| `SERV_API_KEY` | No | OpenServ console API key |
+| `SERV_MODEL` | No | Defaults to `gpt-5.4-mini` |
+| `KITE_SESSION_BUDGET_USDC` | No | Demo Passport budget (default 150) |
+| `KITE_MAX_PER_TX_USDC` | No | Demo Passport max ticket (default 40) |
+| `KITE_AGENT_ID` | No | Demo agent id |
+| `KITE_PASSPORT_MODE` | No | `mock` (default) |
 
 ## API
 
-- `GET /api/vaults` — IXS vault board (live with fallback)
-- `POST /api/allocate` — mandate + prompt → decision + unsigned steps
-- `GET /api/claims` — demo claim queue
-- `GET|POST /api/quote` — paid allocation memo ($0.25 demo)
+- `GET /api/passport` — current Passport session
+- `POST /api/passport` — reset demo spend
+- `POST /api/clear` — policy + intent → clearance receipt
 
-## Hackathon entry checklist
+## Demo path (30 seconds)
 
-1. Create an account at [console.openserv.ai](https://console.openserv.ai) and enable **data collection** at `/settings/organization`.
-2. Create an API key; put it in `.env.local` as `SERV_API_KEY`.
-3. Ship a public demo + GitHub.
-4. Before **28 September 2026, 00:00 UTC**: post on X with name, concept, images, links, tag **@openservai**, then fill the official form linked from [openserv.ai/hackathon](https://www.openserv.ai/hackathon).
+1. Leave default policy (allowlist on, max ticket $40, daily $150)
+2. Ask Brih for **$25 → amazon** → expect **ALLOW**
+3. Ask Brih for **$12 tip** → expect **DENY** (over max tip)
+4. Ask Brih for **$18 → shadow-shop** → expect **DENY** (unknown merchant)
+5. Ask Brih for **$80 → openai** → expect **CAP** or **DENY** against ticket/Passport
 
 ## License
 

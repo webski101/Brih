@@ -7,10 +7,10 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-hatrey-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-brih-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-heading: var(--font-hatrey-display), ui-serif, Georgia, serif;
-  --font-display: var(--font-hatrey-display), ui-serif, Georgia, serif;
+  --font-heading: var(--font-brih-display), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-brih-display), ui-sans-serif, system-ui, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -50,46 +50,47 @@
 }
 
 :root {
-  --hatrey-ink: #071a22;
-  --hatrey-mute: #3f5c66;
-  --hatrey-sea: #0e7c86;
-  --hatrey-deep: #04343c;
-  --hatrey-foam: #e6f7f6;
-  --hatrey-sand: #9ec5c0;
-  --hatrey-wash: #e7f2f1;
-  --hatrey-line: #b7d0cd;
-  --background: #e9f2f1;
-  --foreground: #071a22;
-  --card: #f4faf9;
-  --card-foreground: #071a22;
-  --popover: #f4faf9;
-  --popover-foreground: #071a22;
-  --primary: #0e7c86;
-  --primary-foreground: #f3fbfa;
-  --secondary: #d7e8e6;
-  --secondary-foreground: #071a22;
-  --muted: #dceae8;
-  --muted-foreground: #3f5c66;
-  --accent: #cfe3e0;
-  --accent-foreground: #071a22;
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: #b7d0cd;
-  --input: #b7d0cd;
-  --ring: #0e7c86;
-  --chart-1: #0e7c86;
-  --chart-2: #9ec5c0;
-  --chart-3: #04343c;
-  --chart-4: #5f8f8a;
-  --chart-5: #1b4f57;
-  --radius: 0.7rem;
-  --sidebar: #eef5f3;
-  --sidebar-foreground: #0c2428;
-  --sidebar-primary: #1f6f78;
-  --sidebar-primary-foreground: #f3fbfa;
-  --sidebar-accent: #e2ebe8;
-  --sidebar-accent-foreground: #0c2428;
-  --sidebar-border: #c5d6d3;
-  --sidebar-ring: #1f6f78;
+  --brih-ink: #0e1714;
+  --brih-mute: #4a5c55;
+  --brih-line: #c5d2cc;
+  --brih-wash: #e4ece8;
+  --brih-panel: #f2f7f4;
+  --brih-allow: #1b7a4a;
+  --brih-cap: #9a6400;
+  --brih-deny: #b42318;
+  --brih-signal: #146857;
+  --background: #dfe8e3;
+  --foreground: #0e1714;
+  --card: #f2f7f4;
+  --card-foreground: #0e1714;
+  --popover: #f2f7f4;
+  --popover-foreground: #0e1714;
+  --primary: #146857;
+  --primary-foreground: #eef8f4;
+  --secondary: #d3ddd8;
+  --secondary-foreground: #0e1714;
+  --muted: #d8e2dd;
+  --muted-foreground: #4a5c55;
+  --accent: #cfe8df;
+  --accent-foreground: #0f342c;
+  --destructive: #b42318;
+  --border: #c5d2cc;
+  --input: #c5d2cc;
+  --ring: #146857;
+  --chart-1: #146857;
+  --chart-2: #9a6400;
+  --chart-3: #b42318;
+  --chart-4: #2f6f86;
+  --chart-5: #4d6b58;
+  --radius: 0.65rem;
+  --sidebar: #e8f0eb;
+  --sidebar-foreground: #0e1714;
+  --sidebar-primary: #146857;
+  --sidebar-primary-foreground: #eef8f4;
+  --sidebar-accent: #d3ddd8;
+  --sidebar-accent-foreground: #0e1714;
+  --sidebar-border: #c5d2cc;
+  --sidebar-ring: #146857;
 }
 
 @layer base {
@@ -98,153 +99,174 @@
   }
   body {
     @apply bg-background text-foreground;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 0% 0%, #c5e0d6 0%, transparent 55%),
+      radial-gradient(ellipse 60% 40% at 100% 5%, #b7cfc8 0%, transparent 48%),
+      linear-gradient(180deg, #e3ebe7 0%, #d7e2dc 100%);
+    background-attachment: fixed;
   }
-  html {
-    @apply font-sans;
+  .font-display {
+    font-family: var(--font-display);
   }
 }
 
-.font-display {
-  font-family: var(--font-hatrey-display), ui-serif, Georgia, serif;
+.brih-shell {
+  position: relative;
+  isolation: isolate;
 }
 
-.hatrey-shell {
-  background:
-    radial-gradient(1200px 500px at 10% -10%, rgba(14, 124, 134, 0.22), transparent 55%),
-    radial-gradient(900px 420px at 90% 0%, rgba(4, 52, 60, 0.12), transparent 50%),
-    linear-gradient(180deg, #eef7f6 0%, #e2efed 45%, #e9f2f1 100%);
-  background-attachment: fixed;
-}
-
-.hatrey-nav {
+.brih-nav {
   position: sticky;
   top: 0;
-  z-index: 40;
-  backdrop-filter: blur(10px);
-  background: color-mix(in oklab, #eef7f6 82%, transparent);
-  border-bottom: 1px solid color-mix(in oklab, var(--hatrey-line) 70%, transparent);
+  z-index: 20;
+  backdrop-filter: blur(14px);
+  background: color-mix(in oklab, #eef5f1 72%, transparent);
+  border-bottom: 1px solid color-mix(in oklab, var(--brih-line) 80%, transparent);
 }
 
-.hatrey-mark {
+.brih-mark {
   display: grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 999px;
-  color: var(--hatrey-foam);
-  background: linear-gradient(145deg, #0e7c86, #04343c);
-  box-shadow: 0 8px 20px rgba(4, 52, 60, 0.25);
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.55rem;
+  background: var(--brih-ink);
+  color: #f4fbf8;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.95rem;
+  letter-spacing: -0.04em;
 }
 
-.hatrey-chip {
-  font-weight: 500;
-}
-
-.hatrey-hero {
-  display: grid;
-  gap: 1.5rem;
-  align-items: stretch;
-}
-
-@media (min-width: 900px) {
-  .hatrey-hero {
-    grid-template-columns: 1.15fr 0.85fr;
-  }
-}
-
-.hatrey-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin-bottom: 0.75rem;
-  font-size: 0.75rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--hatrey-sea);
-}
-
-.hatrey-hero-panel {
+.brih-hero {
   position: relative;
+  left: 50%;
+  right: 50%;
+  margin-left: -50vw;
+  margin-right: -50vw;
+  width: 100vw;
+  min-height: min(88vh, 44rem);
+  display: grid;
+  align-items: end;
   overflow: hidden;
-  min-height: 220px;
-  border-radius: 1.25rem;
-  padding: 1.75rem;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
+  color: #e8f6f0;
   background:
-    linear-gradient(160deg, rgba(4, 52, 60, 0.94), rgba(14, 124, 134, 0.85)),
-    url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-opacity='0.12' stroke='%23e8f4f2' stroke-width='1'%3E%3Cpath d='M0 30c10-8 20-8 30 0s20 8 30 0'/%3E%3Cpath d='M0 45c10-8 20-8 30 0s20 8 30 0'/%3E%3C/g%3E%3C/svg%3E");
-  box-shadow: 0 24px 50px rgba(4, 52, 60, 0.28);
+    radial-gradient(ellipse 70% 60% at 78% 35%, rgba(56, 160, 130, 0.35), transparent 60%),
+    radial-gradient(ellipse 50% 45% at 12% 80%, rgba(20, 80, 70, 0.55), transparent 55%),
+    linear-gradient(135deg, #0b1f1a 0%, #146857 42%, #0a1814 100%);
+  padding: 4.5rem 0 3.25rem;
+  animation: brih-rise 700ms ease-out both;
 }
 
-.hatrey-tide {
+.brih-hero::before {
+  content: "";
   position: absolute;
-  inset: auto -20% -30% -20%;
-  height: 70%;
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 0%, rgba(232, 244, 242, 0.22), transparent 60%);
-  animation: hatrey-swell 9s ease-in-out infinite;
+  inset: 0;
+  background:
+    repeating-linear-gradient(
+      -12deg,
+      transparent 0 18px,
+      rgba(255, 255, 255, 0.025) 18px 19px
+    );
+  pointer-events: none;
+  animation: brih-drift 10s ease-in-out infinite alternate;
 }
 
-.hatrey-tide-2 {
-  animation-delay: -3.5s;
-  opacity: 0.7;
-  transform: scale(1.15);
+.brih-hero-inner {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0 1rem;
 }
 
-@keyframes hatrey-swell {
-  0%,
-  100% {
-    transform: translateY(8%) scale(1);
+@media (min-width: 640px) {
+  .brih-hero-inner {
+    padding: 0 1.5rem;
   }
-  50% {
-    transform: translateY(-4%) scale(1.05);
-  }
 }
 
-.hatrey-banner {
-  display: flex;
-  gap: 0.65rem;
-  align-items: flex-start;
+.brih-kicker {
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #9ad6c4;
+  font-weight: 600;
+}
+
+.brih-section {
+  border-top: 1px solid color-mix(in oklab, var(--brih-line) 80%, transparent);
+  padding: 2rem 0 2.5rem;
+}
+
+.brih-panel {
+  border: 1px solid var(--brih-line);
+  background: color-mix(in oklab, white 72%, var(--brih-panel));
+  border-radius: 1rem;
+  padding: 1.25rem;
+}
+
+.brih-chip {
+  border-radius: 999px !important;
+}
+
+.brih-banner {
+  border: 1px solid color-mix(in oklab, var(--brih-signal) 30%, var(--brih-line));
+  background: color-mix(in oklab, #d9ebe4 55%, white);
+  color: var(--brih-ink);
   border-radius: 0.85rem;
-  border: 1px solid color-mix(in oklab, var(--hatrey-sea) 25%, var(--hatrey-line));
-  background: color-mix(in oklab, white 70%, var(--hatrey-wash));
   padding: 0.85rem 1rem;
   font-size: 0.875rem;
-  color: var(--hatrey-ink);
 }
 
-.hatrey-banner-warn {
-  border-color: color-mix(in oklab, #0e7c86 35%, var(--hatrey-line));
-  background: #e4f3f2;
+.brih-banner-warn {
+  border-color: color-mix(in oklab, var(--brih-cap) 35%, var(--brih-line));
+  background: color-mix(in oklab, #f3e2c3 50%, white);
 }
 
-.hatrey-panel {
-  border-radius: 1.1rem;
-  border: 1px solid var(--hatrey-line);
-  background: color-mix(in oklab, white 78%, var(--hatrey-wash));
-  padding: 1.25rem;
-  box-shadow: 0 10px 30px rgba(12, 36, 40, 0.04);
+.brih-verdict-allow {
+  color: var(--brih-allow);
+  background: color-mix(in oklab, #d9ebe4 70%, white);
+  border-color: color-mix(in oklab, var(--brih-allow) 35%, var(--brih-line));
 }
 
-.hatrey-row {
-  border-radius: 0.95rem;
-  border: 1px solid var(--hatrey-line);
-  background: color-mix(in oklab, white 88%, transparent);
-  padding: 1rem;
+.brih-verdict-cap {
+  color: var(--brih-cap);
+  background: color-mix(in oklab, #f3e2c3 65%, white);
+  border-color: color-mix(in oklab, var(--brih-cap) 35%, var(--brih-line));
 }
 
-.hatrey-tabs {
-  background: color-mix(in oklab, white 55%, var(--hatrey-wash)) !important;
-  border: 1px solid var(--hatrey-line);
-  flex-wrap: wrap;
-  height: auto !important;
-  min-height: 2rem;
+.brih-verdict-deny {
+  color: var(--brih-deny);
+  background: color-mix(in oklab, #f3d6d3 60%, white);
+  border-color: color-mix(in oklab, var(--brih-deny) 30%, var(--brih-line));
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .hatrey-tide {
-    animation: none;
+.brih-receipt {
+  border: 1px solid var(--brih-line);
+  border-radius: 0.85rem;
+  padding: 0.9rem 1rem;
+  background: color-mix(in oklab, white 65%, var(--brih-wash));
+  animation: brih-rise 420ms ease-out both;
+}
+
+@keyframes brih-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes brih-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-8%, 6%, 0);
   }
 }
