@@ -476,7 +476,10 @@ export function BrihDesk() {
                 className={`brih-receipt border ${verdictClass(latest.clearance.verdict)}`}
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge className="uppercase tracking-wide">
+                  <Badge
+                    variant="outline"
+                    className={`uppercase tracking-wide ${verdictClass(latest.clearance.verdict)}`}
+                  >
                     {latest.clearance.verdict}
                   </Badge>
                   <span className="text-xs opacity-80">

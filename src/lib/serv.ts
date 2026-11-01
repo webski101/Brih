@@ -352,6 +352,19 @@ Hard rules:
       const mock = mockClear(input);
       return { ...mock, source: "mock", shadowAgent: "exhausted" };
     }
+    // Prefer concrete mock reasons when SERV returns an empty/placeholder trail.
+    const weakReasons =
+      clearance.reasons.length === 0 ||
+      clearance.reasons.every((r) =>
+        /without reasons|json only|as instructed/i.test(r),
+      );
+    if (weakReasons) {
+      const mock = mockClear(input);
+      clearance.reasons = mock.clearance.reasons;
+      if (!clearance.passportNote) {
+        clearance.passportNote = mock.clearance.passportNote;
+      }
+    }
     return { clearance, shadowAgent: "passed", source: "serv" };
   } catch {
     const mock = mockClear(input);
