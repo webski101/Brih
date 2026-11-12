@@ -17,7 +17,7 @@ const sans = IBM_Plex_Sans({
 export const metadata: Metadata = {
   title: "Brih — agent spend preflight",
   description:
-    "Before an agent pays, Brih returns ALLOW / CAP / DENY. SERV reasons the policy; Kite Passport enforces session limits. Built for OpenServ Hackathon 02.",
+    "Before an agent pays, Brih returns ALLOW / CAP / DENY. SERV reasons the policy; Passport session limits enforce the rails.",
 };
 
 export default function RootLayout({

@@ -32,5 +32,5 @@
     "tailwindcss": "^4",
     "typescript": "^5"
   },
-  "description": "Brih — agent spend preflight. SERV decides ALLOW / CAP / DENY; Kite Passport enforces limits. Built for OpenServ Hackathon 02."
+  "description": "Brih — agent spend preflight. SERV decides ALLOW / CAP / DENY; Passport session limits enforce the rails."
 }

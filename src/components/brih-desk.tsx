@@ -156,7 +156,7 @@ export function BrihDesk() {
                 Brih
               </p>
               <p className="text-xs text-[var(--brih-mute)]">
-                Agent spend preflight · OpenServ Hackathon 02
+                Agent spend preflight
               </p>
             </div>
           </div>
