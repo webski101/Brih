@@ -1,7 +1,10 @@
 import { Badge } from "@/components/ui/badge";
 import type { GraphTrace } from "@/lib/types";
 
-function kindClass(kind: GraphTrace["path"][number]["kind"]) {
+function kindClass(kind: GraphTrace["path"][number]["kind"], id?: string) {
+  if (id?.startsWith("app_")) {
+    return "bg-[color-mix(in_oklab,#f3e2c3_65%,white)] text-[var(--brih-cap)]";
+  }
   if (kind === "script") return "bg-[color-mix(in_oklab,#d9ebe4_70%,white)] text-[var(--brih-allow)]";
   if (kind === "decision") return "bg-[color-mix(in_oklab,#d7e4ee_70%,white)] text-[#2f6f86]";
   return "bg-[color-mix(in_oklab,#f3e2c3_65%,white)] text-[var(--brih-cap)]";
@@ -71,9 +74,13 @@ export function GraphTracePanel({
           >
             <div className="min-w-0">
               <span
-                className={`mr-2 inline-block rounded-full px-1.5 py-0.5 font-mono text-[10px] uppercase ${kindClass(visit.kind)}`}
+                className={`mr-2 inline-block rounded-full px-1.5 py-0.5 font-mono text-[10px] uppercase ${kindClass(visit.kind, visit.id)}`}
               >
-                {visit.kind === "decision" ? "jev" : visit.kind}
+                {visit.id.startsWith("app_")
+                  ? "app"
+                  : visit.kind === "decision"
+                    ? "jev"
+                    : visit.kind}
               </span>
               <span className="font-medium text-[var(--brih-ink)]">
                 {visit.label}

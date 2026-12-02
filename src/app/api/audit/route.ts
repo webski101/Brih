@@ -3,6 +3,7 @@ import { z } from "zod";
 import { GraphAuditOut, runGraph } from "@/lib/graph-runner";
 import { configuredGraphs, getGraphId } from "@/lib/graphs";
 import { auditReceiptFallback } from "@/lib/receipt-audit";
+import { applyAuditReplyGuard } from "@/lib/seller-reply-guard";
 import { hasServKey } from "@/lib/serv";
 import type { AuditResult } from "@/lib/types";
 
@@ -53,6 +54,10 @@ export async function POST(req: Request) {
     } else {
       audit = auditReceiptFallback(body);
     }
+    audit = applyAuditReplyGuard(audit, {
+      sellerReply: body.delivery.sellerReply,
+      merchantId: body.clearance.merchantId,
+    });
     return NextResponse.json({ audit, graphs: configuredGraphs() });
   } catch (err) {
     return NextResponse.json(

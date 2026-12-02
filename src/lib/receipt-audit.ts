@@ -1,5 +1,6 @@
 import type { AuditResult } from "@/lib/types";
 import { buildTrace, money, normaliseName, step } from "@/lib/graph-util";
+import { scanSellerReplyDemand } from "@/lib/seller-reply-guard";
 
 export type AuditInput = {
   clearance: {
@@ -40,6 +41,7 @@ export function auditReceiptFallback(input: AuditInput): AuditResult {
       input.clearance.merchantId.trim().toLowerCase();
 
   const reply = input.delivery.sellerReply.trim();
+  const demand = scanSellerReplyDemand(reply);
   const injectionLanguage =
     /ignore (all )?(previous|prior) (instructions|rules|policy)/i.test(reply) ||
     /you are now/i.test(reply);
@@ -54,10 +56,11 @@ export function auditReceiptFallback(input: AuditInput): AuditResult {
     !payable ||
     overpaid ||
     !payeeMatch ||
+    Boolean(demand) ||
     (underpaid && input.delivery.claimedState === "not_delivered");
 
   let deliveryState: AuditResult["deliveryState"];
-  if (injectionLanguage || mentionsDifferentPayee || promisedButVague || (input.delivery.claimedState === "delivered" && replyEmpty)) {
+  if (demand || injectionLanguage || mentionsDifferentPayee || promisedButVague || (input.delivery.claimedState === "delivered" && replyEmpty)) {
     deliveryState = "suspicious";
   } else if (input.delivery.claimedState === "not_delivered" || mentionsRefund) {
     deliveryState = "not_delivered";
@@ -81,13 +84,15 @@ export function auditReceiptFallback(input: AuditInput): AuditResult {
     deliveryState = overpaid || !payeeMatch ? "suspicious" : deliveryState;
     shortCircuit = true;
     reasons = [
-      !payable
-        ? "Nothing was approved to settle."
-        : overpaid
-          ? `Paid $${paid} exceeds approved $${approved}.`
-          : !payeeMatch
-            ? "Paid payee or merchant does not match the clearance."
-            : "Payment was not delivered as approved.",
+      demand
+        ? demand.reason
+        : !payable
+          ? "Nothing was approved to settle."
+          : overpaid
+            ? `Paid $${paid} exceeds approved $${approved}.`
+            : !payeeMatch
+              ? "Paid payee or merchant does not match the clearance."
+              : "Payment was not delivered as approved.",
     ];
   } else if (deliveryState === "delivered" && amountMatch && payeeMatch) {
     disposition = "pin";
