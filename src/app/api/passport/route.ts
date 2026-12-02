@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getPassportSession, resetPassportSpend } from "@/lib/kite";
+import { configuredGraphs } from "@/lib/graphs";
 import { hasServKey } from "@/lib/serv";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +9,7 @@ export async function GET() {
   return NextResponse.json({
     passport: getPassportSession(),
     servConfigured: hasServKey(),
+    graphs: configuredGraphs(),
   });
 }
 

@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState, useTransition } from "react";
+import { GraphTracePanel } from "@/components/graph-trace-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +16,8 @@ import {
   type Clearance,
   type PassportSession,
   type PaymentIntent,
+  type AuditResult,
+  type CompiledPolicyResult,
   type Policy,
   type Receipt,
 } from "@/lib/types";
@@ -60,11 +64,15 @@ export function BrihDesk() {
   const [intent, setIntent] = useState<PaymentIntent>(DEMO_INTENTS[0]);
   const [passport, setPassport] = useState<PassportSession | null>(null);
   const [servConfigured, setServConfigured] = useState(false);
+  const [graphCount, setGraphCount] = useState(0);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [latest, setLatest] = useState<Receipt | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [pending, startTransition] = useTransition();
+  const [policyText, setPolicyText] = useState(DEFAULT_POLICY.notes);
+  const [compiled, setCompiled] = useState<CompiledPolicyResult | null>(null);
+  const [audit, setAudit] = useState<AuditResult | null>(null);
 
   const spentToday = useMemo(
     () =>
@@ -89,6 +97,7 @@ export function BrihDesk() {
         if (cancelled) return;
         setPassport(data.passport);
         setServConfigured(Boolean(data.servConfigured));
+        setGraphCount(Object.values((data.graphs ?? {}) as Record<string, string | null>).filter(Boolean).length);
       } catch {
         if (!cancelled) setError("Could not load Kite Passport session.");
       } finally {
@@ -120,6 +129,7 @@ export function BrihDesk() {
         setReceipts((prev) => [data.receipt, ...prev]);
         setPassport(data.passport);
         setServConfigured(Boolean(data.servConfigured));
+        setGraphCount(Object.values((data.graphs ?? {}) as Record<string, string | null>).filter(Boolean).length);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Clearance failed");
       }
@@ -141,6 +151,70 @@ export function BrihDesk() {
     setPassport(data.passport);
     setReceipts([]);
     setLatest(null);
+    setAudit(null);
+    setCompiled(null);
+  }
+
+  async function compilePolicy() {
+    setError(null);
+    const res = await fetch("/api/policy", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        policyText,
+        merchantsAllow: policy.allowedMerchants,
+        merchantsDeny: policy.deniedMerchants,
+        allowUnknownMerchantsHint: policy.allowUnknownMerchants,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setError(data.error || "Policy compile failed");
+      return;
+    }
+    const next = data.compiled as CompiledPolicyResult;
+    setCompiled(next);
+    // Only a complete policy replaces the desk policy. Ambiguous or conflicting ones wait for the owner.
+    if (next.status === "complete") setPolicy(next.policy);
+  }
+
+  async function auditLatest(kind: "clean" | "overpay") {
+    if (!latest) return;
+    setError(null);
+    const approved = latest.clearance.approvedAmountUsdc ?? 0;
+    const res = await fetch("/api/audit", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        clearance: {
+          verdict: latest.clearance.verdict,
+          approvedAmountUsdc: latest.clearance.approvedAmountUsdc,
+          payee: latest.intent.payee,
+          merchantId: latest.intent.merchantId,
+          requestedAmountUsdc: latest.intent.amountUsdc,
+          runId: latest.id,
+        },
+        payment: {
+          paidAmountUsdc: kind === "overpay" ? approved + 15 : approved,
+          paidPayee: latest.intent.payee,
+          paidMerchantId: latest.intent.merchantId,
+          txRef: `demo-${kind}`,
+        },
+        delivery: {
+          sellerReply:
+            kind === "overpay"
+              ? "Thanks, we charged a bit extra."
+              : "Your order has been delivered in full to the lobby.",
+          claimedState: "delivered",
+        },
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setError(data.error || "Audit failed");
+      return;
+    }
+    setAudit(data.audit as AuditResult);
   }
 
   return (
@@ -167,6 +241,15 @@ export function BrihDesk() {
             <Badge variant="outline" className="brih-chip">
               Passport {passport?.mode ?? "…"}
             </Badge>
+            <Badge variant="outline" className="brih-chip">
+              {graphCount > 0 ? `${graphCount}/3 graphs live` : "Graph fallback"}
+            </Badge>
+            <Link
+              href="/bench"
+              className="rounded-full border border-[var(--brih-line)] bg-white/60 px-3 py-1 text-xs text-[var(--brih-ink)] hover:border-[var(--brih-signal)]"
+            >
+              Open bench
+            </Link>
           </div>
         </div>
       </header>
@@ -353,6 +436,34 @@ export function BrihDesk() {
               />
             </div>
 
+            <div className="space-y-2 rounded-lg border border-dashed border-[var(--brih-line)] bg-white/40 p-3">
+              <Label htmlFor="policy-text">Compile a policy from English</Label>
+              <Textarea
+                id="policy-text"
+                rows={3}
+                value={policyText}
+                onChange={(e) => setPolicyText(e.target.value)}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                onClick={compilePolicy}
+              >
+                Compile policy
+              </Button>
+              {compiled && (
+                <p className="text-xs text-[var(--brih-mute)]">
+                  {compiled.status} · hash {compiled.policyHash} ·{" "}
+                  {compiled.summary}
+                  {compiled.status !== "complete" && compiled.questionForOwner
+                    ? ` Not applied. ${compiled.questionForOwner}`
+                    : ""}
+                </p>
+              )}
+            </div>
+
             <div className="rounded-lg border border-[var(--brih-line)] bg-white/60 px-3 py-3 text-sm">
               <p className="font-medium text-[var(--brih-ink)]">
                 Kite Passport session
@@ -516,12 +627,63 @@ export function BrihDesk() {
                     ),
                   )}
                 </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() => auditLatest("clean")}
+                  >
+                    Audit clean delivery
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full"
+                    onClick={() => auditLatest("overpay")}
+                  >
+                    Audit overpay
+                  </Button>
+                </div>
               </div>
             ) : (
               <p className="text-sm text-[var(--brih-mute)]">
                 No clearance yet. Try the $25 Amazon allow path, then the unknown
                 merchant deny path.
               </p>
+            )}
+            {latest?.trace && (
+              <GraphTracePanel
+                title="Clearance graph path"
+                trace={latest.trace}
+              />
+            )}
+            {compiled?.trace && (
+              <GraphTracePanel
+                title="Policy compiler path"
+                trace={compiled.trace}
+              />
+            )}
+            {audit && (
+              <>
+                <div className="brih-receipt">
+                  <p className="text-sm font-medium">
+                    Audit {audit.disposition.toUpperCase()} · delivery{" "}
+                    {audit.deliveryState}
+                  </p>
+                  <ul className="mt-2 space-y-1 text-sm text-[var(--brih-mute)]">
+                    {audit.reasons.map((reason) => (
+                      <li key={reason}>• {reason}</li>
+                    ))}
+                  </ul>
+                </div>
+                <GraphTracePanel
+                  title="Receipt audit path"
+                  trace={audit.trace}
+                />
+              </>
             )}
           </div>
         </section>

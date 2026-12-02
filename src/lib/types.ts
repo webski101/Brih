@@ -62,6 +62,58 @@ export type PassportSession = {
   status: "active" | "exhausted" | "expired";
 };
 
+export const GraphStepKindSchema = z.enum(["script", "decision", "agent"]);
+export type GraphStepKind = z.infer<typeof GraphStepKindSchema>;
+
+export type GraphStepVisit = {
+  id: string;
+  kind: GraphStepKind;
+  label: string;
+  status: "ran" | "skipped";
+  costUsd: number;
+  detail?: string;
+};
+
+export type GraphTrace = {
+  graph: "policy-compiler" | "clearance" | "receipt-audit";
+  graphId: string | null;
+  runId: string | null;
+  source: "graph" | "fallback";
+  shortCircuit: boolean;
+  durationMs: number;
+  /** Fallback paths cost $0. Live graph runs report tokens; dollar cost lives in the OpenServ console. */
+  costUsd: number | null;
+  tokens: { input: number; output: number } | null;
+  error: string | null;
+  path: GraphStepVisit[];
+  note: string;
+};
+
+export type CompiledPolicyResult = {
+  status: "complete" | "ambiguous" | "conflicting";
+  policy: Policy;
+  policyHash: string;
+  missingFields: string[];
+  conflicts: string[];
+  questionForOwner: string | null;
+  summary: string;
+  trace: GraphTrace;
+};
+
+export type AuditResult = {
+  disposition: "pin" | "watch" | "quarantine";
+  deliveryState: "delivered" | "partial" | "not_delivered" | "suspicious";
+  amountMatch: boolean;
+  payeeMatch: boolean;
+  shortCircuit: boolean;
+  reasons: string[];
+  pinnedMerchantId: string | null;
+  quarantinedMerchantId: string | null;
+  clearanceRunId: string;
+  confidence: number;
+  trace: GraphTrace;
+};
+
 export type Receipt = {
   id: string;
   createdAt: string;
@@ -71,4 +123,7 @@ export type Receipt = {
   source: "serv" | "mock";
   shadowAgent: "passed" | "revised" | "skipped" | "exhausted";
   passport: PassportSession;
+  trace?: GraphTrace;
+  riskTier?: "low" | "medium" | "high";
+  injectionSuspected?: boolean;
 };

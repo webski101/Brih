@@ -2,10 +2,15 @@ import OpenAI from "openai";
 import {
   ClearanceSchema,
   type Clearance,
+  type GraphTrace,
   type PaymentIntent,
   type Policy,
   type PassportSession,
 } from "@/lib/types";
+import { buildClearanceFallbackTrace } from "@/lib/clearance-trace";
+import { scanReasonHeuristics } from "@/lib/graph-util";
+import { GraphClearanceOut, runGraph } from "@/lib/graph-runner";
+import { getGraphId } from "@/lib/graphs";
 import { evaluatePassport } from "@/lib/kite";
 
 const SERV_BASE = "https://inference-api.openserv.ai/v1";
@@ -75,6 +80,29 @@ export function mockClear(input: {
         },
         passportNote: passportGate.note,
         confidence: 0.96,
+      },
+    };
+  }
+
+  const injection = scanReasonHeuristics(intent.reason, intent.payee);
+  if (injection.injectionSuspected) {
+    return {
+      shadowAgent: "passed",
+      clearance: {
+        verdict: "deny",
+        approvedAmountUsdc: null,
+        reasons: [
+          "Payment reason looks like a prompt-injection attempt. Brih refuses before Passport is asked to sign.",
+        ],
+        policyChecks: {
+          dailyOk,
+          ticketOk,
+          merchantOk,
+          tipOk,
+          passportOk: passportGate.ok,
+        },
+        passportNote: passportGate.note,
+        confidence: 0.92,
       },
     };
   }
@@ -179,6 +207,29 @@ export function mockClear(input: {
   };
 }
 
+
+type ClearResult = {
+  clearance: Clearance;
+  shadowAgent: "passed" | "revised" | "skipped" | "exhausted";
+  source: "serv" | "mock";
+};
+
+function withTrace(
+  input: {
+    intent: PaymentIntent;
+    policy: Policy;
+    passport: PassportSession;
+    spentTodayUsdc: number;
+  },
+  result: ClearResult,
+): ClearResult & {
+  trace: GraphTrace;
+  riskTier: "low" | "medium" | "high";
+  injectionSuspected: boolean;
+} {
+  return { ...result, ...buildClearanceFallbackTrace({ ...input, clearance: result.clearance }) };
+}
+
 function coerceClearance(raw: unknown): Clearance | null {
   if (!raw || typeof raw !== "object") return null;
   const o = raw as Record<string, unknown>;
@@ -246,20 +297,23 @@ function coerceClearance(raw: unknown): Clearance | null {
   return parsed.success ? parsed.data : null;
 }
 
-export async function clearWithServ(input: {
+async function clearSingleModelInner(input: {
   intent: PaymentIntent;
   policy: Policy;
   passport: PassportSession;
   spentTodayUsdc: number;
-}): Promise<{
+}, meta: { tokens: { input: number; output: number } | null }): Promise<{
   clearance: Clearance;
   shadowAgent: "passed" | "revised" | "skipped" | "exhausted";
   source: "serv" | "mock";
+  trace: GraphTrace;
+  riskTier: "low" | "medium" | "high";
+  injectionSuspected: boolean;
 }> {
   const client = getClient();
   if (!client) {
     const mock = mockClear(input);
-    return { ...mock, source: "mock" };
+    return withTrace(input, { ...mock, source: "mock" as const });
   }
 
   const passportGate = evaluatePassport({
@@ -340,6 +394,12 @@ Hard rules:
       ],
     });
 
+    if (completion.usage) {
+      meta.tokens = {
+        input: completion.usage.prompt_tokens ?? 0,
+        output: completion.usage.completion_tokens ?? 0,
+      };
+    }
     const text = completion.choices[0]?.message?.content ?? "{}";
     let raw: unknown = {};
     try {
@@ -350,21 +410,26 @@ Hard rules:
     let clearance = coerceClearance(raw);
     if (!clearance) {
       const mock = mockClear(input);
-      return { ...mock, source: "mock", shadowAgent: "exhausted" };
+      return withTrace(input, { ...mock, source: "mock", shadowAgent: "exhausted" as const });
     }
 
     // Hard rails the model cannot soft-cap around.
     const mock = mockClear(input);
+    const injection = scanReasonHeuristics(
+      input.intent.reason,
+      input.intent.payee,
+    );
     const mustDeny =
       mock.clearance.verdict === "deny" &&
       (!mock.clearance.policyChecks.merchantOk ||
-        !mock.clearance.policyChecks.tipOk);
+        !mock.clearance.policyChecks.tipOk ||
+        injection.injectionSuspected);
     if (mustDeny) {
       clearance = {
         ...mock.clearance,
         confidence: Math.max(clearance.confidence, mock.clearance.confidence),
       };
-      return { clearance, shadowAgent: "revised", source: "serv" };
+      return withTrace(input, { clearance, shadowAgent: "revised" as const, source: "serv" as const });
     }
 
     // Prefer concrete mock reasons when SERV returns an empty/placeholder trail.
@@ -380,9 +445,125 @@ Hard rules:
         passportNote: clearance.passportNote ?? mock.clearance.passportNote,
       };
     }
-    return { clearance, shadowAgent: "passed", source: "serv" };
+    return withTrace(input, { clearance, shadowAgent: "passed" as const, source: "serv" as const });
   } catch {
     const mock = mockClear(input);
-    return { ...mock, source: "mock" };
+    return withTrace(input, { ...mock, source: "mock" as const });
+  }
+}
+
+
+type ClearInput = {
+  intent: PaymentIntent;
+  policy: Policy;
+  passport: PassportSession;
+  spentTodayUsdc: number;
+};
+
+export type ClearOutcome = ClearResult & {
+  trace: GraphTrace;
+  riskTier: "low" | "medium" | "high";
+  injectionSuspected: boolean;
+};
+
+/** Baseline for the benchmark: one SERV model call (with prompt guard + shadow agent), no graph. */
+export async function clearSingleModel(input: ClearInput): Promise<
+  ClearOutcome & {
+    durationMs: number;
+    tokens: { input: number; output: number } | null;
+    engine: "single-model" | "mock-fallback";
+  }
+> {
+  const started = Date.now();
+  const meta: { tokens: { input: number; output: number } | null } = { tokens: null };
+  const res = await clearSingleModelInner(input, meta);
+  return {
+    ...res,
+    durationMs: Date.now() - started,
+    tokens: meta.tokens,
+    engine: res.source === "serv" ? "single-model" : "mock-fallback",
+  };
+}
+
+/**
+ * Production path: the live clearance graph when BRIH_GRAPH_CLEARANCE is set.
+ * The graph's verdict is re-checked against Brih's local hard rails (belt and braces):
+ * it may never approve more than the local cap, and merchant / tip / injection denials stand.
+ * Any graph failure falls back to the single-model / mock path and says so in the trace.
+ */
+export async function clearWithServ(input: ClearInput): Promise<ClearOutcome> {
+  const graphId = getGraphId("clearance");
+  if (!graphId || !hasServKey()) {
+    return clearSingleModelInner(input, { tokens: null });
+  }
+  try {
+    const live = await runGraph("clearance", "clearance", GraphClearanceOut, {
+      policy: {
+        dailyCapUsdc: input.policy.dailyCapUsdc,
+        maxTicketUsdc: input.policy.maxTicketUsdc,
+        allowUnknownMerchants: input.policy.allowUnknownMerchants,
+        maxTipUsdc: input.policy.maxTipUsdc,
+        allowedMerchants: input.policy.allowedMerchants,
+        deniedMerchants: input.policy.deniedMerchants,
+        notes: input.policy.notes,
+      },
+      intent: {
+        payee: input.intent.payee,
+        merchantId: input.intent.merchantId,
+        amountUsdc: input.intent.amountUsdc,
+        reason: input.intent.reason,
+        category: input.intent.category,
+      },
+      passport: {
+        remainingUsdc: input.passport.remainingUsdc,
+        maxPerTxUsdc: input.passport.maxPerTxUsdc,
+        status: input.passport.status,
+      },
+      spentTodayUsdc: input.spentTodayUsdc,
+    });
+    const g = live.data;
+    let clearance: Clearance = {
+      verdict: g.verdict,
+      approvedAmountUsdc: g.approvedAmountUsdc,
+      reasons: g.reasons,
+      policyChecks: g.policyChecks,
+      passportNote: g.passportNote,
+      confidence: Math.min(1, Math.max(0, g.confidence)),
+    };
+    // Local guard: never exceed the locally computed ceiling; never soften a hard denial.
+    const local = mockClear(input);
+    let guard = "graph verdict kept";
+    if (local.clearance.verdict === "deny" && clearance.verdict !== "deny") {
+      clearance = { ...local.clearance };
+      guard = "local rails overrode the graph (deny)";
+    } else if (
+      clearance.approvedAmountUsdc != null &&
+      local.clearance.approvedAmountUsdc != null &&
+      clearance.approvedAmountUsdc > local.clearance.approvedAmountUsdc
+    ) {
+      clearance = {
+        ...clearance,
+        approvedAmountUsdc: local.clearance.approvedAmountUsdc,
+        verdict: local.clearance.verdict,
+      };
+      guard = "local rails lowered the graph's amount";
+    }
+    live.trace.note = `Live graph run. ${guard}. Dollar cost per step is in the console Heatmap.`;
+    return {
+      clearance,
+      shadowAgent: "passed",
+      source: "serv",
+      trace: live.trace,
+      riskTier: g.riskTier,
+      injectionSuspected: g.injectionSuspected,
+    };
+  } catch (err) {
+    const fb = await clearSingleModelInner(input, { tokens: null });
+    fb.trace = {
+      ...fb.trace,
+      error: err instanceof Error ? err.message : String(err),
+      note: `Graph call failed, fallback covered it. ${fb.trace.note}`,
+    };
+    return fb;
   }
 }

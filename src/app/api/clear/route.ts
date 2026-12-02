@@ -48,6 +48,9 @@ export async function POST(req: Request) {
       source: result.source,
       shadowAgent: result.shadowAgent,
       passport: nextPassport,
+      trace: result.trace,
+      riskTier: result.riskTier,
+      injectionSuspected: result.injectionSuspected,
     };
 
     return NextResponse.json({

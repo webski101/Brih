@@ -69,3 +69,11 @@ Open [http://127.0.0.1:43141](http://127.0.0.1:43141).
 ## License
 
 MIT
+
+
+## Graph Sharding (Expansion Round)
+
+Brih can run its main operations as three OpenServ graphs: policy compiler, clearance, and receipt audit. Until the `gr_…` ids are set (`BRIH_GRAPH_POLICY`, `BRIH_GRAPH_CLEARANCE`, `BRIH_GRAPH_AUDIT`), the app uses a deterministic fallback that follows the same script / Jev / agent split and shows the path on every receipt.
+
+- Desk: compile a policy from English, clear a payment, then audit a clean delivery or an overpay.
+- Bench: [ /bench ](/bench) runs eight fixtures and reports agreement, short-circuit rate, cost, and latency.
