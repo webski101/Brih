@@ -19,9 +19,19 @@ Most agent wallets either over-trust the model or drown you in chat. Brih is a g
 
 ## How clearance works
 
-1. **SERV Reasoning** reads the policy + intent and returns structured clearance (Prompt Guard + Shadow Agent when a key is set)
-2. **Passport session limits** (budget, max per tx, remaining) are enforced as hard rails
-3. Tip over max and unknown/blocked merchants are hard-denied — the model cannot soft-cap around them
+1. **x402 price check** (live): Brih asks the merchant for its real x402 price before anything else. If the agent claimed $2 and the merchant wants $30, Brih clears $30.
+2. **SERV Reasoning** reads the policy + intent and returns structured clearance (Prompt Guard + Shadow Agent when a key is set)
+3. **Kite Passport session limits** (budget, max per tx, remaining) are read from the agent's real Passport session and enforced as hard rails
+4. Tip over max and unknown/blocked merchants are hard-denied — the model cannot soft-cap around them
+5. **Settlement through Kite Passport**: the verdict decides whether money moves
+
+| Verdict | What Passport does |
+| --- | --- |
+| **ALLOW** | Pays the merchant over x402 from the agent's Passport session (`kpass session execute`) |
+| **CAP** | x402 prices are fixed, so Brih pays only if the merchant's price fits under the cap, and blocks otherwise |
+| **DENY** | Passport is never called |
+
+Every receipt carries the settlement: Passport session id, amount paid, the activity id and the on-chain tx hash. Payments use an idempotency key, and an unknown outcome (Passport exit 7) is recorded as `pending` and never retried with a new key.
 
 Without `SERV_API_KEY`, Brih uses a deterministic mock clearer so the product still runs end-to-end.
 
@@ -29,7 +39,7 @@ Without `SERV_API_KEY`, Brih uses a deterministic mock clearer so the product st
 
 - Next.js (App Router) + TypeScript + Tailwind + shadcn/ui
 - [SERV Reasoning](https://console.openserv.ai) (`inference-api.openserv.ai`)
-- Passport session model (mock by default; live wallet/Passport can replace the same shape later)
+- [Kite Passport](https://docs.gokite.ai/passport) via the `kpass` CLI (live), or an in-memory demo session (mock)
 
 ## Run locally
 
@@ -47,16 +57,38 @@ Open [http://127.0.0.1:43141](http://127.0.0.1:43141).
 | --- | --- | --- |
 | `SERV_API_KEY` | No | OpenServ console API key for live reasoning |
 | `SERV_MODEL` | No | Defaults to `gpt-5.4-mini` |
-| `KITE_SESSION_BUDGET_USDC` | No | Demo Passport budget (default `150`) |
-| `KITE_MAX_PER_TX_USDC` | No | Demo Passport max per tx (default `40`) |
-| `KITE_AGENT_ID` | No | Demo agent id |
-| `KITE_PASSPORT_MODE` | No | `mock` (default) |
+| `KITE_PASSPORT_MODE` | No | `mock` (default) or `live` |
+| `KITE_AGENT_ID` | No | Agent id shown on receipts |
+| `KITE_PASSPORT_SESSION_ID` | No | Live: pin one Passport session; blank picks the active one with most budget left |
+| `KPASS_BIN` | No | Live: path to `kpass` if not on `PATH` |
+| `KITE_PASSPORT_BASE_URL` | No | Live: Passport backend override (passed as `--base-url`) |
+| `KITE_SESSION_BUDGET_USDC` | No | Mock: demo budget (default `150`) |
+| `KITE_MAX_PER_TX_USDC` | No | Mock: demo max per tx (default `40`) |
+
+### Live Kite Passport
+
+```bash
+curl -fsSL https://cli.gokite.ai/install.sh | bash   # installs kpass
+kpass login init --email you@example.com --output json
+kpass login verify --login-id <LOGIN_ID> --code <CODE> --output json
+kpass agent:register --type brih --output json
+```
+
+Approve a spending session for the agent (in the Passport dashboard or with `kpass session create`), set `KITE_PASSPORT_MODE=live`, and give intents a `paymentUrl` for the x402 endpoint to pay. Brih runs `kpass` server-side only and never passes user text through a shell.
 
 ## API
 
-- `GET /api/passport` — current Passport session
-- `POST /api/passport` — reset demo spend
-- `POST /api/clear` — policy + intent → clearance receipt
+- `GET /api/passport` — current Passport session (live or demo)
+- `POST /api/passport` — reset demo spend (mock only)
+- `POST /api/clear` — policy + intent → clearance receipt. With `commitSpend: true` the verdict is settled through Passport; pass `idempotencyKey` to make retries safe.
+
+## Tests
+
+```bash
+npm test
+```
+
+Covers the Passport session mapping, x402 price parsing and URL safety, and the ALLOW / CAP / DENY settlement paths against a fake `kpass`.
 
 ## Try it (30 seconds)
 

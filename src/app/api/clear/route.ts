@@ -1,53 +1,114 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { applyPassportSpend, getPassportSession } from "@/lib/kite";
+import { applyMockSpend, getPassportSession, passportMode } from "@/lib/kite";
+import { execKpass } from "@/lib/passport/kpass";
+import { settle } from "@/lib/passport/settle";
+import { preflightX402, type MerchantPrice } from "@/lib/passport/x402-preflight";
 import { clearWithServ, hasServKey } from "@/lib/serv";
 import {
   PaymentIntentSchema,
   PolicySchema,
   type Receipt,
+  type Settlement,
 } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+// A live x402 payment can take up to ~2 minutes to settle on chain.
+export const maxDuration = 300;
 
 const BodySchema = z.object({
   intent: PaymentIntentSchema,
   policy: PolicySchema,
   spentTodayUsdc: z.number().min(0).default(0),
   commitSpend: z.boolean().default(false),
+  /** Reuse on a retry so Passport never pays the same intent twice. */
+  idempotencyKey: z.string().min(8).max(128).optional(),
 });
 
 export async function POST(req: Request) {
   try {
     const body = BodySchema.parse(await req.json());
-    const passport = getPassportSession();
+    const mode = passportMode();
+    const passport = await getPassportSession();
+
+    // Live: the merchant's x402 challenge, not the agent's claim, sets the amount SERV clears.
+    let intent = body.intent;
+    let merchantPrice: MerchantPrice | null = null;
+    let preflightError: string | null = null;
+    let priceNote: string | null = null;
+    if (mode === "live" && intent.paymentUrl) {
+      const pre = await preflightX402(intent.paymentUrl, intent.paymentMethod ?? "GET");
+      if (pre.ok) {
+        merchantPrice = pre.price;
+        if (Math.abs(pre.price.priceUsdc - intent.amountUsdc) > 0.005) {
+          priceNote = `Merchant's x402 price is $${pre.price.priceUsdc.toFixed(2)}, not the $${intent.amountUsdc.toFixed(2)} the agent claimed. Cleared the real price.`;
+          intent = { ...intent, amountUsdc: pre.price.priceUsdc };
+        }
+      } else {
+        preflightError = pre.reason;
+      }
+    }
 
     const result = await clearWithServ({
-      intent: body.intent,
+      intent,
       policy: body.policy,
       passport,
       spentTodayUsdc: body.spentTodayUsdc,
     });
+    if (priceNote) {
+      result.clearance = {
+        ...result.clearance,
+        reasons: [priceNote, ...result.clearance.reasons],
+      };
+    }
 
     let nextPassport = passport;
-    if (
-      body.commitSpend &&
-      (result.clearance.verdict === "allow" ||
-        result.clearance.verdict === "cap") &&
-      result.clearance.approvedAmountUsdc
-    ) {
-      nextPassport = applyPassportSpend(result.clearance.approvedAmountUsdc);
+    let settlement: Settlement;
+    if (!body.commitSpend) {
+      settlement = {
+        status: "skipped",
+        mode,
+        note: "Preview only: nothing was sent to Passport.",
+        sessionId: passport.sessionId ?? null,
+        paidUsdc: null,
+        asset: null,
+        merchantPriceUsdc: merchantPrice?.priceUsdc ?? null,
+        idempotencyKey: null,
+        txHash: null,
+        passportRef: null,
+        chainId: null,
+        merchantStatus: null,
+        errorCode: null,
+      };
+    } else {
+      const out = await settle({
+        verdict: result.clearance.verdict,
+        approvedAmountUsdc: result.clearance.approvedAmountUsdc,
+        intent,
+        session: passport,
+        merchantPrice,
+        preflightError,
+        idempotencyKey: body.idempotencyKey ?? randomUUID(),
+        runner: execKpass,
+      });
+      settlement = out.settlement;
+      nextPassport =
+        mode === "mock" && settlement.status === "settled" && settlement.paidUsdc
+          ? applyMockSpend(settlement.paidUsdc)
+          : out.session;
     }
 
     const receipt: Receipt = {
       id: `rcpt_${Date.now()}`,
       createdAt: new Date().toISOString(),
-      intent: body.intent,
+      intent,
       policy: body.policy,
       clearance: result.clearance,
       source: result.source,
       shadowAgent: result.shadowAgent,
       passport: nextPassport,
+      settlement,
       trace: result.trace,
       riskTier: result.riskTier,
       injectionSuspected: result.injectionSuspected,
