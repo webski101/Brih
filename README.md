@@ -76,10 +76,24 @@ kpass agent:register --type brih --output json
 
 Approve a spending session for the agent (in the Passport dashboard or with `kpass session create`), set `KITE_PASSPORT_MODE=live`, and give intents a `paymentUrl` for the x402 endpoint to pay. Brih runs `kpass` server-side only and never passes user text through a shell.
 
+### Policy → Passport session
+
+Your plain-English policy also becomes the Passport session that enforces it, so both layers agree:
+
+| Brih policy | Kite Passport session |
+| --- | --- |
+| Max ticket | `max_amount_per_tx` |
+| Daily cap | `max_total_amount`, valid for 24 hours |
+| Notes, merchants, tip cap | `task.summary` the owner reads on the passkey page |
+
+On the desk, **Policy → Passport session** previews the request (nothing is sent), **Send for passkey approval** creates it and shows the approval link, and **Check approval** picks up the new session. When the live session drifts from the policy, Brih says which way: *looser* means Passport alone wouldn't stop a payment the policy forbids, and *stricter* means Passport will refuse payments Brih clears.
+
 ## API
 
 - `GET /api/passport` — current Passport session (live or demo)
 - `POST /api/passport` — reset demo spend (mock only)
+- `POST /api/passport/session` — `{ policy, send }` → Passport session request from the policy (preview, or passkey approval link)
+- `GET /api/passport/session?requestId=req_…` — has the owner approved it yet
 - `POST /api/clear` — policy + intent → clearance receipt. With `commitSpend: true` the verdict is settled through Passport; pass `idempotencyKey` to make retries safe.
 
 ## Tests
@@ -88,7 +102,7 @@ Approve a spending session for the agent (in the Passport dashboard or with `kpa
 npm test
 ```
 
-Covers the Passport session mapping, x402 price parsing and URL safety, and the ALLOW / CAP / DENY settlement paths against a fake `kpass`.
+Covers the Passport session mapping, x402 price parsing and URL safety, the ALLOW / CAP / DENY settlement paths, and policy → Passport delegation and drift, all against a fake `kpass`.
 
 ## Try it (30 seconds)
 

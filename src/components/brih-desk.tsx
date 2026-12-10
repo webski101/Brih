@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { GraphTracePanel } from "@/components/graph-trace-panel";
+import { policyDrift, type PassportDelegation } from "@/lib/passport/delegation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,6 +61,16 @@ function verdictClass(v: Clearance["verdict"]) {
   return "brih-verdict-deny";
 }
 
+type SessionRequest = {
+  stage: string;
+  delegation: PassportDelegation | null;
+  userMessage: string | null;
+  approvalUrl: string | null;
+  requestId: string | null;
+  sessionId: string | null;
+  errorCode: string | null;
+};
+
 const EXPLORERS: Record<number, string> = {
   8453: "https://basescan.org/tx/",
   137: "https://polygonscan.com/tx/",
@@ -110,6 +121,11 @@ export function BrihDesk() {
   const [policyText, setPolicyText] = useState(DEFAULT_POLICY.notes);
   const [compiled, setCompiled] = useState<CompiledPolicyResult | null>(null);
   const [audit, setAudit] = useState<AuditResult | null>(null);
+  const [sessionReq, setSessionReq] = useState<SessionRequest | null>(null);
+  const drift = useMemo(
+    () => (passport ? policyDrift(policy, passport) : null),
+    [policy, passport],
+  );
 
   const spentToday = useMemo(
     () =>
@@ -171,6 +187,35 @@ export function BrihDesk() {
         setError(err instanceof Error ? err.message : "Clearance failed");
       }
     });
+  }
+
+  async function requestPassportSession(send: boolean) {
+    setError(null);
+    const res = await fetch("/api/passport/session", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ policy, send }),
+    });
+    const data = await res.json();
+    if (!res.ok && !data.stage) {
+      setError(data.error || "Passport session request failed");
+      return;
+    }
+    setSessionReq(data);
+  }
+
+  async function checkPassportApproval() {
+    if (!sessionReq?.requestId) return;
+    setError(null);
+    const res = await fetch(
+      `/api/passport/session?requestId=${encodeURIComponent(sessionReq.requestId)}`,
+    );
+    const data = await res.json();
+    setSessionReq((prev) => ({ ...data, delegation: prev?.delegation ?? null }));
+    if (data.stage === "approved") {
+      const p = await fetch("/api/passport").then((r) => r.json());
+      setPassport(p.passport);
+    }
   }
 
   async function resetPassport() {
@@ -531,15 +576,67 @@ export function BrihDesk() {
                   )}
                 </div>
               )}
-              {passport?.mode !== "live" && (
+              {drift && drift.issues.length > 0 && (
+                <ul className="mt-2 space-y-1 text-xs text-[var(--brih-deny,#b42318)]">
+                  {drift.issues.map((d) => (
+                    <li key={d.field}>• {d.message}</li>
+                  ))}
+                </ul>
+              )}
+              {passport?.mode === "live" && drift?.aligned && passport.status === "active" && (
+                <p className="mt-2 text-xs text-[var(--brih-mute)]">
+                  Passport limits match your policy.
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
                 <Button
                   variant="outline"
                   size="sm"
-                  className="mt-3"
-                  onClick={resetPassport}
+                  onClick={() => requestPassportSession(false)}
                 >
-                  Reset demo spend
+                  Policy → Passport session
                 </Button>
+                {passport?.mode !== "live" && (
+                  <Button variant="outline" size="sm" onClick={resetPassport}>
+                    Reset demo spend
+                  </Button>
+                )}
+              </div>
+              {sessionReq && (
+                <div className="mt-3 space-y-2 rounded-md bg-black/5 px-2 py-2 text-xs">
+                  {sessionReq.delegation && (
+                    <p className="font-mono">
+                      ${sessionReq.delegation.payment_policy.max_amount_per_tx} per call · $
+                      {sessionReq.delegation.payment_policy.max_total_amount} total ·{" "}
+                      {Math.round(sessionReq.delegation.payment_policy.ttl_seconds / 3600)}h
+                    </p>
+                  )}
+                  {sessionReq.userMessage && <p>{sessionReq.userMessage}</p>}
+                  {sessionReq.approvalUrl && (
+                    <a
+                      className="block break-all underline"
+                      href={sessionReq.approvalUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Approve with your passkey
+                    </a>
+                  )}
+                  {sessionReq.stage === "approved" && (
+                    <p>Approved: {sessionReq.sessionId}</p>
+                  )}
+                  {passport?.mode === "live" && sessionReq.stage === "preview" && (
+                    <Button size="sm" onClick={() => requestPassportSession(true)}>
+                      Send for passkey approval
+                    </Button>
+                  )}
+                  {(sessionReq.stage === "approval_required" ||
+                    sessionReq.stage === "pending") && (
+                    <Button size="sm" variant="outline" onClick={checkPassportApproval}>
+                      Check approval
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
           </div>
