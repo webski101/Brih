@@ -91,7 +91,8 @@ export const execKpass: KpassRunner = (args, opts) => {
   const full = baseUrl ? [...args, "--base-url", baseUrl] : args;
   return new Promise((resolve) => {
     execFile(
-      bin,
+      // A runtime binary, not a project file: keep it out of Next's file tracing.
+      /* turbopackIgnore: true */ bin,
       full,
       {
         timeout: opts?.timeoutMs ?? 60_000,
