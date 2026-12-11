@@ -30,6 +30,9 @@ export const PaymentIntentSchema = z.object({
   amountUsdc: z.number().positive(),
   reason: z.string().min(1),
   category: z.enum(["goods", "api", "transfer", "tip", "other"]).default("goods"),
+  /** x402 endpoint to pay through Kite Passport once cleared (live mode). */
+  paymentUrl: z.string().url().optional(),
+  paymentMethod: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).optional(),
 });
 
 export type PaymentIntent = z.infer<typeof PaymentIntentSchema>;
@@ -54,12 +57,43 @@ export type Clearance = z.infer<typeof ClearanceSchema>;
 export type PassportSession = {
   agentId: string;
   mode: "mock" | "live";
+  /** Kite Passport session id (`session_…`) when live; null for the mock or when none is active. */
+  sessionId?: string | null;
+  /** Task the owner approved with their passkey (live only). */
+  taskSummary?: string | null;
   budgetUsdc: number;
   spentUsdc: number;
   remainingUsdc: number;
   maxPerTxUsdc: number;
   expiresAt: string;
-  status: "active" | "exhausted" | "expired";
+  status: "active" | "exhausted" | "expired" | "missing";
+  /** Why the live session could not be read, if it could not. */
+  error?: string | null;
+};
+
+/**
+ * What happened to the money after Brih's verdict.
+ * DENY never reaches Passport. ALLOW pays through the Passport session.
+ * CAP pays only if the merchant's real price fits under the cap.
+ */
+export type Settlement = {
+  status: "settled" | "blocked" | "skipped" | "failed" | "pending";
+  mode: "mock" | "live";
+  note: string;
+  sessionId: string | null;
+  /** Amount Passport actually paid, in USD. */
+  paidUsdc: number | null;
+  asset: string | null;
+  /** Price the merchant's x402 challenge asked for (live), if Brih preflighted it. */
+  merchantPriceUsdc: number | null;
+  idempotencyKey: string | null;
+  /** On-chain settlement hash, from the Passport response or its activity feed. */
+  txHash: string | null;
+  /** Passport payment or activity id that ties the receipt to the owner's dashboard. */
+  passportRef: string | null;
+  chainId: number | null;
+  merchantStatus: number | null;
+  errorCode: string | null;
 };
 
 export const GraphStepKindSchema = z.enum(["script", "decision", "agent"]);
@@ -123,6 +157,7 @@ export type Receipt = {
   source: "serv" | "mock";
   shadowAgent: "passed" | "revised" | "skipped" | "exhausted";
   passport: PassportSession;
+  settlement?: Settlement;
   trace?: GraphTrace;
   riskTier?: "low" | "medium" | "high";
   injectionSuspected?: boolean;

@@ -20,6 +20,7 @@ import {
   type CompiledPolicyResult,
   type Policy,
   type Receipt,
+  type Settlement,
 } from "@/lib/types";
 
 const DEMO_INTENTS: PaymentIntent[] = [
@@ -57,6 +58,42 @@ function verdictClass(v: Clearance["verdict"]) {
   if (v === "allow") return "brih-verdict-allow";
   if (v === "cap") return "brih-verdict-cap";
   return "brih-verdict-deny";
+}
+
+const EXPLORERS: Record<number, string> = {
+  8453: "https://basescan.org/tx/",
+  137: "https://polygonscan.com/tx/",
+  43114: "https://snowtrace.io/tx/",
+};
+
+function SettlementLine({ settlement }: { settlement: Settlement }) {
+  const explorer =
+    settlement.txHash && settlement.chainId ? EXPLORERS[settlement.chainId] : null;
+  return (
+    <div className="mt-2 space-y-1 rounded-md bg-black/5 px-2 py-1.5 font-mono text-xs">
+      <p>
+        Settlement ({settlement.mode}): {settlement.status.toUpperCase()}
+        {settlement.paidUsdc != null && ` · paid $${settlement.paidUsdc.toFixed(2)} ${settlement.asset ?? ""}`}
+        {settlement.merchantPriceUsdc != null &&
+          ` · merchant price $${settlement.merchantPriceUsdc.toFixed(2)}`}
+      </p>
+      <p className="opacity-80">{settlement.note}</p>
+      {settlement.passportRef && <p>Passport ref: {settlement.passportRef}</p>}
+      {settlement.txHash && (
+        <p className="break-all">
+          Tx:{" "}
+          {explorer ? (
+            <a className="underline" href={explorer + settlement.txHash} target="_blank" rel="noreferrer">
+              {settlement.txHash}
+            </a>
+          ) : (
+            settlement.txHash
+          )}
+        </p>
+      )}
+      {settlement.errorCode && <p>Error: {settlement.errorCode}</p>}
+    </div>
+  );
 }
 
 export function BrihDesk() {
@@ -479,16 +516,31 @@ export function BrihDesk() {
                     {passport.budgetUsdc}
                   </p>
                   <p>Max / tx: ${passport.maxPerTxUsdc}</p>
+                  {passport.mode === "live" && (
+                    <p className="col-span-2 font-mono">
+                      Session: {passport.sessionId ?? "none"}
+                    </p>
+                  )}
+                  {passport.taskSummary && (
+                    <p className="col-span-2">Approved task: {passport.taskSummary}</p>
+                  )}
+                  {passport.error && (
+                    <p className="col-span-2 text-[var(--brih-deny,#b42318)]">
+                      {passport.error}
+                    </p>
+                  )}
                 </div>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-3"
-                onClick={resetPassport}
-              >
-                Reset demo spend
-              </Button>
+              {passport?.mode !== "live" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  onClick={resetPassport}
+                >
+                  Reset demo spend
+                </Button>
+              )}
             </div>
           </div>
 
@@ -548,6 +600,25 @@ export function BrihDesk() {
                     setIntent((i) => ({
                       ...i,
                       amountUsdc: Number(e.target.value) || 0,
+                    }))
+                  }
+                />
+              </div>
+              <div className="space-y-2 sm:col-span-2">
+                <Label htmlFor="payment-url">
+                  x402 payment URL{" "}
+                  <span className="text-[var(--brih-mute)]">
+                    (live Passport pays this once cleared)
+                  </span>
+                </Label>
+                <Input
+                  id="payment-url"
+                  placeholder="https://merchant.example/api/paid-endpoint"
+                  value={intent.paymentUrl ?? ""}
+                  onChange={(e) =>
+                    setIntent((i) => ({
+                      ...i,
+                      paymentUrl: e.target.value.trim() || undefined,
                     }))
                   }
                 />
@@ -615,6 +686,7 @@ export function BrihDesk() {
                     Passport: {latest.clearance.passportNote}
                   </p>
                 )}
+                {latest.settlement && <SettlementLine settlement={latest.settlement} />}
                 <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-5">
                   {Object.entries(latest.clearance.policyChecks).map(
                     ([k, v]) => (
