@@ -16,8 +16,11 @@ export function proxy(request: NextRequest) {
     signedIn = false;
   }
   const { pathname, search } = request.nextUrl;
-  // Signing in itself must work while logged out.
-  if (signedIn || pathname.startsWith("/api/auth/")) return NextResponse.next();
+  // Signing in must work while logged out, and the x402 test merchant is
+  // called by Kite's servers, which carry no Brih login.
+  if (signedIn || pathname.startsWith("/api/auth/") || pathname.startsWith("/api/x402/")) {
+    return NextResponse.next();
+  }
 
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "Log in to use Brih." }, { status: 401 });
