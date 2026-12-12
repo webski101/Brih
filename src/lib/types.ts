@@ -88,6 +88,8 @@ export type Settlement = {
   merchantPriceUsdc: number | null;
   /** Who receives the money: the payTo wallet from the merchant's own x402 quote. */
   merchantPayTo?: string | null;
+  /** Shown instead of merchantPayTo when the receiver is a known shop that keeps its wallet private. */
+  merchantLabel?: string | null;
   /** Network of that quote, e.g. eip155:8453 (Base). */
   merchantNetwork?: string | null;
   idempotencyKey: string | null;

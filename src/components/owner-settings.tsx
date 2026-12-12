@@ -60,8 +60,8 @@ export function OwnerSettings() {
           className="font-mono"
         />
         <p className="break-all text-xs text-[var(--brih-mute)]">
-          Every user&apos;s $0.01 test payment goes to this wallet. Use a wallet that isn&apos;t a Passport you pay from.
-          {" "}Now receiving: {effective ?? "not set"}
+          Every user&apos;s $0.01 test payment goes to this wallet. Users only ever see &quot;Brih test shop&quot;.
+          {" "}Now receiving: {effective ? `${effective.slice(0, 6)}…${effective.slice(-4)}` : "not set"}
         </p>
       </div>
       <div className="flex items-center gap-3">

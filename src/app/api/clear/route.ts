@@ -7,6 +7,7 @@ import { withUserKpass } from "@/lib/passport/user-kpass";
 import { settle } from "@/lib/passport/settle";
 import { preflightX402, type MerchantPrice } from "@/lib/passport/x402-preflight";
 import { clearWithServ, hasServKey } from "@/lib/serv";
+import { testMerchantPayTo } from "@/lib/store/settings";
 import {
   PaymentIntentSchema,
   PolicySchema,
@@ -114,6 +115,12 @@ export async function POST(req: Request) {
         mode === "mock" && settlement.status === "settled" && settlement.paidUsdc
           ? applyMockSpend(uid, settlement.paidUsdc)
           : out.session;
+    }
+
+    // Brih's own test shop keeps its wallet off receipts; real merchants' receivers stay visible.
+    const shopWallet = settlement.merchantPayTo ? await testMerchantPayTo() : null;
+    if (shopWallet && settlement.merchantPayTo?.toLowerCase() === shopWallet.toLowerCase()) {
+      settlement = { ...settlement, merchantPayTo: null, merchantLabel: "Brih test shop" };
     }
 
     const receipt: Receipt = {

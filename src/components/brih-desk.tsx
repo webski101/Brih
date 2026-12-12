@@ -80,6 +80,7 @@ function SettlementLine({ settlement }: { settlement: Settlement }) {
         {settlement.merchantPriceUsdc != null &&
           ` · merchant price $${settlement.merchantPriceUsdc.toFixed(2)}`}
       </p>
+      {settlement.merchantLabel && !settlement.merchantPayTo && <p>Receiver: {settlement.merchantLabel}</p>}
       {settlement.merchantPayTo && (
         <p className="break-all">
           Receiver: {settlement.merchantPayTo}
@@ -636,7 +637,7 @@ export function BrihDesk({ email }: { email: string }) {
                 Use the $0.01 test merchant
               </Button>
               <p className="mt-1 text-xs text-[var(--brih-mute)]">
-                Fills in Brih&apos;s own x402 test merchant. Check and pay sends 0.01 USDC on Base from your Passport to the merchant&apos;s wallet, which the receipt shows.
+                Fills in Brih&apos;s own x402 test merchant. Check and pay sends 0.01 USDC on Base from your Passport to the Brih test shop.
               </p>
               {walletAddress && (
                 <p className="mt-2 break-all text-xs text-[var(--brih-mute)]">
