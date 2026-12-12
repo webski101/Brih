@@ -4,7 +4,7 @@ import { passportMode } from "@/lib/kite";
 import { policyToDelegation } from "@/lib/passport/delegation";
 import { requireApiUser } from "@/lib/auth/session";
 import { withUserKpass } from "@/lib/passport/user-kpass";
-import { checkSessionRequest, requestSessionFromPolicy } from "@/lib/passport/request";
+import { checkSavedRequests, checkSessionRequest, isRequestId, requestSessionFromPolicy } from "@/lib/passport/request";
 import { PolicySchema } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -40,12 +40,13 @@ export async function POST(req: Request) {
       );
     }
     const agentLabel = me.user.passport.agentId ?? process.env.KITE_AGENT_ID;
-    const result = await withUserKpass(me.user.id, async (runner) => ({
-      result: await requestSessionFromPolicy(runner, body.policy, {
-        send: body.send,
-        agentLabel,
-      }),
-    }));
+    const result = await withUserKpass(me.user.id, async (runner, link) => {
+      const r = await requestSessionFromPolicy(runner, body.policy, { send: body.send, agentLabel });
+      // Remember sent requests so "check" still finds the approval after a reload or a second tap.
+      if (!r.requestId || r.stage !== "approval_required") return { result: r };
+      const saved = [r.requestId, ...(link?.pendingSessionRequests ?? []).filter((x) => x !== r.requestId)].slice(0, 5);
+      return { result: r, link: { pendingSessionRequests: saved } };
+    });
     return NextResponse.json(result, { status: result.stage === "error" ? 502 : 200 });
   } catch (err) {
     return NextResponse.json(
@@ -66,8 +67,13 @@ export async function GET(req: Request) {
   if (me.user.passport?.status !== "connected") {
     return NextResponse.json({ error: "Connect your Kite Passport first." }, { status: 409 });
   }
-  const result = await withUserKpass(me.user.id, async (runner) => ({
-    result: await checkSessionRequest(runner, requestId),
-  }));
+  const result = await withUserKpass(me.user.id, async (runner, link) => {
+    const saved = link?.pendingSessionRequests ?? [];
+    // With a valid id, check that one first; then every other saved request.
+    const ids = [...(isRequestId(requestId) ? [requestId] : []), ...saved.filter((x) => x !== requestId)];
+    if (ids.length === 1) return { result: await checkSessionRequest(runner, ids[0]) };
+    const { result: r, keep } = await checkSavedRequests(runner, ids);
+    return { result: r, link: { pendingSessionRequests: keep } };
+  });
   return NextResponse.json(result, { status: result.stage === "error" ? 502 : 200 });
 }

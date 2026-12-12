@@ -78,13 +78,18 @@ export async function requestSessionFromPolicy(
   }
 }
 
+/** Kite request ids look like `req_…` or `agent_session_req_…`. */
+export function isRequestId(id: string): boolean {
+  return /^(?:[a-z_]*_)?req_[A-Za-z0-9_-]{1,120}$/.test(id);
+}
+
 /** One non-blocking status check of a pending approval request. */
 export async function checkSessionRequest(
   runner: KpassRunner,
   requestId: string,
 ): Promise<SessionRequestResult> {
   const delegation = null;
-  if (!/^req_[A-Za-z0-9_-]+$/.test(requestId)) {
+  if (!isRequestId(requestId)) {
     return { ...fromError(new Error("Invalid request id."), delegation) };
   }
   try {
@@ -102,4 +107,35 @@ export async function checkSessionRequest(
   } catch (err) {
     return { ...fromError(err, delegation), requestId };
   }
+}
+
+/**
+ * Check every saved request, newest first, and stop at the first approved one.
+ * Returns the result plus the requests still worth keeping (only pending ones).
+ */
+export async function checkSavedRequests(
+  runner: KpassRunner,
+  requestIds: string[],
+): Promise<{ result: SessionRequestResult; keep: string[] }> {
+  const keep: string[] = [];
+  let last: SessionRequestResult | null = null;
+  for (const id of requestIds.filter(isRequestId)) {
+    const r = await checkSessionRequest(runner, id);
+    if (r.stage === "approved") return { result: r, keep: [] };
+    if (r.stage === "pending") keep.push(id);
+    last = last ?? r;
+  }
+  return {
+    result:
+      last ?? {
+        stage: "error",
+        delegation: null,
+        userMessage: "No session request to check. Tap Start spending session first.",
+        approvalUrl: null,
+        requestId: null,
+        sessionId: null,
+        errorCode: null,
+      },
+    keep,
+  };
 }

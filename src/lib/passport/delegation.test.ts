@@ -144,3 +144,12 @@ describe("requesting the session from Passport", () => {
     assert.equal(r.stage, "rejected");
   });
 });
+
+it("accepts Kite's agent_session_req_ ids and rejects junk", async () => {
+  const { isRequestId } = await import("./request");
+  assert.equal(isRequestId("req_abc123"), true);
+  assert.equal(isRequestId("agent_session_req_01a2685e-44c3-7421-8c13-b887ff805301"), true);
+  assert.equal(isRequestId("../etc/passwd"), false);
+  assert.equal(isRequestId("--wait"), false);
+  assert.equal(isRequestId(""), false);
+});
