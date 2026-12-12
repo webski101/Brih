@@ -8,6 +8,7 @@ import {
   requirementV2,
   testMerchantConfig,
 } from "@/lib/x402/test-merchant";
+import { testMerchantPayTo } from "@/lib/store/settings";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -15,10 +16,10 @@ export const maxDuration = 120;
 /** Public on purpose: Kite's backend calls it with no Brih login. */
 async function handle(req: Request) {
   const url = new URL(req.url);
-  const cfg = testMerchantConfig();
+  const cfg = testMerchantConfig(process.env, await testMerchantPayTo());
   if (!cfg) {
     return NextResponse.json(
-      { error: "The Brih test merchant has no receiving wallet yet (the site operator sets BRIH_TEST_MERCHANT_PAYTO)." },
+      { error: "The Brih test merchant has no receiving wallet yet (the site owner sets it in Brih)." },
       { status: 503 },
     );
   }

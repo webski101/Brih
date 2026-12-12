@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, useTransition } from "react";
 import { logout } from "@/app/actions/auth";
 import { GraphTracePanel } from "@/components/graph-trace-panel";
 import { PassportConnect } from "@/components/passport-connect";
+import { OwnerSettings } from "@/components/owner-settings";
 import type { ConnectView } from "@/lib/passport/connect";
 import { policyDrift, type PassportDelegation } from "@/lib/passport/delegation";
 import { Badge } from "@/components/ui/badge";
@@ -124,6 +125,7 @@ export function BrihDesk({ email }: { email: string }) {
   const [mode, setMode] = useState<"mock" | "live">("mock");
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
   const drift = useMemo(
     () => (passport ? policyDrift(policy, passport) : null),
     [policy, passport],
@@ -161,6 +163,7 @@ export function BrihDesk({ email }: { email: string }) {
         setConnection(data.connection ?? null);
         setMode(data.mode === "live" ? "live" : "mock");
         setServConfigured(Boolean(data.servConfigured));
+        setIsOwner(data.isAdmin === true);
         setGraphCount(Object.values((data.graphs ?? {}) as Record<string, string | null>).filter(Boolean).length);
       } catch {
         if (!cancelled) setError("Could not load Kite Passport session.");
@@ -347,6 +350,12 @@ export function BrihDesk({ email }: { email: string }) {
         )}
         {error && (
           <div className="brih-banner brih-banner-warn mb-6">{error}</div>
+        )}
+
+        {isOwner && (
+          <section className="brih-section">
+            <OwnerSettings />
+          </section>
         )}
 
         <section className="brih-section grid gap-4 md:grid-cols-2">

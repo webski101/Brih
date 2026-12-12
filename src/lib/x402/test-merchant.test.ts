@@ -33,6 +33,7 @@ test("test merchant refuses a payment signed for another wallet or amount", () =
 });
 
 test("test merchant's receiver is the operator's wallet, never set by the caller", () => {
-  assert.equal(testMerchantConfig.length <= 1, true);
+  const owner = "0x2222222222222222222222222222222222222222";
+  assert.equal(testMerchantConfig({ BRIH_TEST_MERCHANT_PAYTO: PAYTO }, owner)?.payTo, owner);
   assert.equal(testMerchantConfig({ BRIH_TEST_MERCHANT_PAYTO: PAYTO })?.payTo, PAYTO);
 });

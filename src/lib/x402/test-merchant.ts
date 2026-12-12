@@ -17,13 +17,15 @@ export type TestMerchantConfig = { payTo: string; facilitator: string };
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
 /**
- * The merchant's own wallet, set once by the site operator. It never depends
- * on who is paying: payer and receiver are always different parties.
+ * The merchant's own wallet, set by the site owner (in Brih's owner settings,
+ * or BRIH_TEST_MERCHANT_PAYTO). It never depends on who is paying: payer and
+ * receiver are always different parties.
  */
 export function testMerchantConfig(
   env: Record<string, string | undefined> = process.env,
+  ownerPayTo?: string | null,
 ): TestMerchantConfig | null {
-  const payTo = env.BRIH_TEST_MERCHANT_PAYTO?.trim();
+  const payTo = ownerPayTo?.trim() || env.BRIH_TEST_MERCHANT_PAYTO?.trim();
   if (!payTo || !ADDRESS.test(payTo)) return null;
   const facilitator = (env.X402_FACILITATOR_URL?.trim() || DEFAULT_FACILITATOR).replace(/\/+$/, "");
   return { payTo, facilitator };

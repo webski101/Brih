@@ -4,6 +4,7 @@ import { configuredGraphs } from "@/lib/graphs";
 import { hasServKey } from "@/lib/serv";
 import { requireApiUser } from "@/lib/auth/session";
 import { viewOf } from "@/lib/passport/connect";
+import { isAdmin } from "@/lib/store/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,7 @@ export async function GET() {
     connection: viewOf(me.user.passport),
     mode: passportMode(),
     email: me.user.email,
+    isAdmin: isAdmin(me.user),
     servConfigured: hasServKey(),
     graphs: configuredGraphs(),
   });
