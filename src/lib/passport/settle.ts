@@ -257,7 +257,9 @@ export async function settle(input: SettleInput): Promise<SettleOutput> {
           status: err.outcomeUnknown ? "pending" : "failed",
           note: err.outcomeUnknown
             ? `Payment outcome pending at Passport; it may have gone through. ${err.message}`
-            : `Passport refused the payment: ${err.message}`,
+            : /no active session found/i.test(err.message)
+              ? "Passport can't sign with this session from Brih (its key wasn't saved). Start a new spending session in Brih, approve it on Kite, then pay again. Nothing was charged."
+              : `Passport refused the payment: ${err.message}`,
           idempotencyKey: input.idempotencyKey,
           txHash: firstString(details.tx_hash),
           passportRef: firstString(details.payment_id),

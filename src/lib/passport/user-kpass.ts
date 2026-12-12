@@ -11,6 +11,7 @@ import {
   readKpassState,
   writeKpassState,
 } from "./kpass-state";
+import { mergeKpassState } from "./state-merge";
 
 /**
  * Runs kpass as one Brih user, with only that user's Kite Passport login.
@@ -80,10 +81,21 @@ export async function withUserKpass<T>(
       const after = Object.keys(state.files).length ? encodeKpassState(state) : "";
       if (after === before && out.link === undefined) return out.result;
 
-      // Write back onto the same user's record; one retry if it changed meanwhile.
+      // Write back onto the same user's record; on a conflict, merge with what the other call saved.
+      let toSave = after;
       for (let attempt = 0; ; attempt++) {
         const cur = attempt === 0 ? row : await store.get(uid);
         if (!cur) throw new Error("Account not found.");
+        if (attempt > 0 && after && cur.user.passport?.sealedState && out.link !== null) {
+          const theirs = unseal(cur.user.passport.sealedState, secret, uid);
+          if (theirs !== before) {
+            const empty = { v: 1 as const, files: {} };
+            toSave = encodeKpassState(
+              mergeKpassState(before ? decodeKpassState(before) : empty, state, decodeKpassState(theirs)),
+            );
+            console.log("[account] merged Passport login with a parallel save");
+          }
+        }
         const next =
           out.link === null
             ? null
@@ -97,14 +109,14 @@ export async function withUserKpass<T>(
                 expiresAt: null,
                 ...(cur.user.passport ?? {}),
                 ...(out.link ?? {}),
-                sealedState: after ? seal(after, secret, uid) : null,
+                sealedState: toSave ? seal(toSave, secret, uid) : null,
                 updatedAt: new Date().toISOString(),
               };
         try {
           await store.put({ ...cur.user, passport: next }, cur.etag);
           break;
         } catch (err) {
-          if (!(err instanceof StaleWriteError) || attempt > 1) throw err;
+          if (!(err instanceof StaleWriteError) || attempt > 3) throw err;
           console.error(`[account] save conflict for this user, retry ${attempt + 1}`);
         }
       }
