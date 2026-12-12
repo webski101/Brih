@@ -53,6 +53,7 @@ export async function POST(req: Request) {
               : await withUserKpass(uid, async () => ({ result: viewOf(null), link: null }));
     return NextResponse.json({ connection });
   } catch (err) {
+    console.error(`[connect] failed: ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`);
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Kite Passport connect failed" },
       { status: 400 },

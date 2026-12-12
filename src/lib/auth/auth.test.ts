@@ -45,3 +45,10 @@ test("account ids ignore email case and spaces", () => {
   assert.equal(emailId(" A@B.co "), emailId("a@b.co"));
   assert.match(emailId("a@b.co"), /^[a-f0-9]{24}$/);
 });
+
+test("ETags match with or without quotes and W/", async () => {
+  const { sameEtag } = await import("../store/users");
+  assert.ok(sameEtag('"abc"', "abc"));
+  assert.ok(sameEtag('W/"abc"', '"abc"'));
+  assert.ok(!sameEtag('"abc"', '"abd"'));
+});
