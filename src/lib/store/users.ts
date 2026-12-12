@@ -133,22 +133,40 @@ export class BlobUserStore implements UserStore {
     if (await this.get(user.id)) throw new UserExistsError();
     return this.put(user);
   }
+  private write(user: UserRecord, ifMatch?: string) {
+    return put(this.path(user.id), JSON.stringify(user), {
+      access: "private",
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: "application/json",
+      cacheControlMaxAge: 60,
+      ...(ifMatch ? { ifMatch } : {}),
+    });
+  }
+
   async put(user: UserRecord, etag?: string) {
     try {
-      const out = await put(this.path(user.id), JSON.stringify(user), {
-        access: "private",
-        addRandomSuffix: false,
-        allowOverwrite: true,
-        contentType: "application/json",
-        cacheControlMaxAge: 60,
-        ...(etag ? { ifMatch: etag } : {}),
-      });
+      const out = await this.write(user, etag);
       return { user, etag: out.etag };
     } catch (err) {
-      if (err instanceof BlobPreconditionFailedError) throw new StaleWriteError();
-      throw err;
+      if (!(err instanceof BlobPreconditionFailedError) || !etag) throw err;
+      // The ETag that a read returns is not always written the way the write
+      // check expects (quotes, W/ prefix). Re-read: if the record is still the
+      // one we read, nobody else wrote it, so save without the check.
+      const cur = await this.get(user.id);
+      if (cur && sameEtag(cur.etag, etag)) {
+        const out = await this.write(user);
+        return { user, etag: out.etag };
+      }
+      throw new StaleWriteError();
     }
   }
+}
+
+/** Compares ETags ignoring quotes and a weak "W/" prefix. */
+export function sameEtag(a: string, b: string) {
+  const norm = (e: string) => e.trim().replace(/^W\//, "").replace(/^"|"$/g, "");
+  return norm(a) === norm(b);
 }
 
 let store: UserStore | null = null;

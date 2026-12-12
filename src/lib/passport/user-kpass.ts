@@ -104,7 +104,8 @@ export async function withUserKpass<T>(
           await store.put({ ...cur.user, passport: next }, cur.etag);
           break;
         } catch (err) {
-          if (!(err instanceof StaleWriteError) || attempt > 0) throw err;
+          if (!(err instanceof StaleWriteError) || attempt > 1) throw err;
+          console.error(`[account] save conflict for this user, retry ${attempt + 1}`);
         }
       }
       return out.result;
