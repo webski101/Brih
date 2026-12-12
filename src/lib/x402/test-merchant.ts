@@ -14,9 +14,19 @@ const DESCRIPTION = "Brih test merchant: one fortune for $0.01";
 
 export type TestMerchantConfig = { payTo: string; facilitator: string };
 
-export function testMerchantConfig(env: Record<string, string | undefined> = process.env): TestMerchantConfig | null {
-  const payTo = env.BRIH_TEST_MERCHANT_PAYTO?.trim();
-  if (!payTo || !/^0x[0-9a-fA-F]{40}$/.test(payTo)) return null;
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+/**
+ * `to` lets a user pay the test cent to their own wallet (the app passes
+ * their Passport address), so no money leaves them. Otherwise the site's
+ * BRIH_TEST_MERCHANT_PAYTO wallet receives it.
+ */
+export function testMerchantConfig(
+  env: Record<string, string | undefined> = process.env,
+  to?: string | null,
+): TestMerchantConfig | null {
+  const payTo = to && ADDRESS.test(to.trim()) ? to.trim() : env.BRIH_TEST_MERCHANT_PAYTO?.trim();
+  if (!payTo || !ADDRESS.test(payTo)) return null;
   const facilitator = (env.X402_FACILITATOR_URL?.trim() || DEFAULT_FACILITATOR).replace(/\/+$/, "");
   return { payTo, facilitator };
 }

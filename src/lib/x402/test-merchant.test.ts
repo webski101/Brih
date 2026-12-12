@@ -31,3 +31,9 @@ test("test merchant refuses a payment signed for another wallet or amount", () =
     false,
   );
 });
+
+test("test merchant pays the user's own wallet when ?to= is given", () => {
+  const mine = "0x1111111111111111111111111111111111111111";
+  assert.equal(testMerchantConfig({}, mine)?.payTo, mine);
+  assert.equal(testMerchantConfig({ BRIH_TEST_MERCHANT_PAYTO: PAYTO }, "junk")?.payTo, PAYTO);
+});

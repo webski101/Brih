@@ -106,6 +106,8 @@ export function BrihDesk({ email }: { email: string }) {
   const [sessionReq, setSessionReq] = useState<SessionRequest | null>(null);
   const [connection, setConnection] = useState<ConnectView | null>(null);
   const [mode, setMode] = useState<"mock" | "live">("mock");
+  const [walletAddress, setWalletAddress] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const drift = useMemo(
     () => (passport ? policyDrift(policy, passport) : null),
     [policy, passport],
@@ -154,6 +156,21 @@ export function BrihDesk({ email }: { email: string }) {
       cancelled = true;
     };
   }, [router]);
+
+  // The user's own Passport address on Base, once they're connected.
+  useEffect(() => {
+    if (mode !== "live" || connection?.status !== "connected") return;
+    let cancelled = false;
+    fetch("/api/passport/wallet")
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled && typeof d.address === "string") setWalletAddress(d.address);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, connection?.status]);
 
   function clearPayment(nextIntent = intent, commitSpend = true) {
     setError(null);
@@ -586,7 +603,9 @@ export function BrihDesk({ email }: { email: string }) {
                     amountUsdc: 0.01,
                     reason: "Try one real $0.01 x402 payment",
                     category: "api",
-                    paymentUrl: `${window.location.origin}/api/x402/test`,
+                    paymentUrl: `${window.location.origin}/api/x402/test${
+                      walletAddress ? `?to=${walletAddress}` : ""
+                    }`,
                     paymentMethod: "GET",
                   })
                 }
@@ -594,8 +613,26 @@ export function BrihDesk({ email }: { email: string }) {
                 Use the $0.01 test merchant
               </Button>
               <p className="mt-1 text-xs text-[var(--brih-mute)]">
-                Fills in Brih&apos;s own x402 test endpoint. Check and pay sends 0.01 USDC on Base from your Passport to the Brih test wallet.
+                {walletAddress
+                  ? "Fills in Brih's own x402 test endpoint. Check and pay sends 0.01 USDC on Base from your Passport back to your own wallet."
+                  : "Fills in Brih's own x402 test endpoint. Check and pay sends 0.01 USDC on Base from your Passport to the Brih test wallet."}
               </p>
+              {walletAddress && (
+                <p className="mt-2 break-all text-xs text-[var(--brih-mute)]">
+                  Your Passport wallet (Base): <span className="font-mono text-[var(--brih-ink)]">{walletAddress}</span>{" "}
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(walletAddress);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1500);
+                    }}
+                  >
+                    {copied ? "Copied" : "Copy"}
+                  </button>
+                </p>
+              )}
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
