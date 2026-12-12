@@ -15,7 +15,8 @@ export async function currentUser(): Promise<Stored | null> {
   const claims = await sessionClaims();
   if (!claims) return null;
   const row = await userStore().get(claims.uid);
-  return row && row.user.email === claims.email ? row : null;
+  if (!row || row.user.email !== claims.email) return null;
+  return (row.user.sessionVersion ?? 0) === (claims.sv ?? 0) ? row : null;
 }
 
 /** For route handlers: the user, or a 401 response to return as-is. */

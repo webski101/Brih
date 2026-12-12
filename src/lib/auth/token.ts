@@ -8,6 +8,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 export type SessionClaims = {
   uid: string;
   email: string;
+  /** Account session version at login; an older one is signed out. */
+  sv?: number;
   /** Expiry, unix seconds. */
   exp: number;
 };
@@ -49,4 +51,14 @@ export function verifySessionToken(
   } catch {
     return null;
   }
+}
+
+export function sessionCookieOptions() {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax" as const,
+    path: "/",
+    maxAge: SESSION_TTL_SECONDS,
+  };
 }

@@ -59,6 +59,7 @@ Open [http://127.0.0.1:43141](http://127.0.0.1:43141).
 | `SERV_MODEL` | No | Defaults to `gpt-5.4-mini` |
 | `AUTH_SECRET` | On Vercel | 32+ random characters. Signs login cookies and encrypts each user's saved Passport login |
 | `BLOB_READ_WRITE_TOKEN` | On Vercel | Set by connecting a **private** Vercel Blob store; holds accounts. Locally, accounts go in `.data/` |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | No | Turns on "Continue with Google" (OAuth client, redirect URI `https://<site>/api/auth/google/callback`) |
 | `KITE_PASSPORT_MODE` | No | `mock` (default) or `live` |
 | `KITE_AGENT_ID` | No | Agent id shown on receipts |
 | `KPASS_BIN` | No | Live: path to `kpass` if not on `PATH` |
@@ -69,7 +70,7 @@ Open [http://127.0.0.1:43141](http://127.0.0.1:43141).
 
 ### Accounts
 
-The home page is public; `/app` and `/bench` (and every API route) need an account. Sign up with an email and password; passwords are hashed with scrypt, and the login is a signed, httpOnly cookie. Each account gets its own demo Passport session in mock mode, and its own real Kite Passport in live mode.
+The home page is public; `/app` and `/bench` (and every API route) need an account. Sign up with an email and password, or with Google when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set (accounts are keyed by email, so both ways reach the same account; if a password account was made for an email nobody verified, the first Google sign-in for that email removes its password, Passport link and sessions). Passwords are hashed with scrypt, and the login is a signed, httpOnly cookie. Each account gets its own demo Passport session in mock mode, and its own real Kite Passport in live mode.
 
 ### Live Kite Passport: every user connects their own
 
