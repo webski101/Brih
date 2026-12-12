@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireApiUser } from "@/lib/auth/session";
 import { BENCH_CASES, BENCH_POLICY } from "@/lib/bench-fixtures";
 import { configuredGraphs } from "@/lib/graphs";
 import { clearSingleModel, clearWithServ, hasServKey } from "@/lib/serv";
@@ -20,6 +21,8 @@ const BENCH_PASSPORT: PassportSession = {
 };
 
 export async function GET() {
+  const me = await requireApiUser();
+  if (me instanceof NextResponse) return me;
   return NextResponse.json({
     cases: BENCH_CASES.map(({ id, label, expect }) => ({ id, label, expect })),
     graphs: configuredGraphs(),
@@ -29,6 +32,8 @@ export async function GET() {
 
 /** Runs ONE fixture through both engines (live graph vs a single model call). */
 export async function POST(req: Request) {
+  const me = await requireApiUser();
+  if (me instanceof NextResponse) return me;
   const body = (await req.json().catch(() => ({}))) as { caseId?: string };
   const testCase = BENCH_CASES.find((c) => c.id === body.caseId);
   if (!testCase) {

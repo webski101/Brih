@@ -1,8 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
+import { logout } from "@/app/actions/auth";
 import { GraphTracePanel } from "@/components/graph-trace-panel";
+import { PassportConnect } from "@/components/passport-connect";
+import type { ConnectView } from "@/lib/passport/connect";
 import { policyDrift, type PassportDelegation } from "@/lib/passport/delegation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -107,7 +111,8 @@ function SettlementLine({ settlement }: { settlement: Settlement }) {
   );
 }
 
-export function BrihDesk() {
+export function BrihDesk({ email }: { email: string }) {
+  const router = useRouter();
   const [policy, setPolicy] = useState<Policy>(DEFAULT_POLICY);
   const [intent, setIntent] = useState<PaymentIntent>(DEMO_INTENTS[0]);
   const [passport, setPassport] = useState<PassportSession | null>(null);
@@ -122,6 +127,8 @@ export function BrihDesk() {
   const [compiled, setCompiled] = useState<CompiledPolicyResult | null>(null);
   const [audit, setAudit] = useState<AuditResult | null>(null);
   const [sessionReq, setSessionReq] = useState<SessionRequest | null>(null);
+  const [connection, setConnection] = useState<ConnectView | null>(null);
+  const [mode, setMode] = useState<"mock" | "live">("mock");
   const drift = useMemo(
     () => (passport ? policyDrift(policy, passport) : null),
     [policy, passport],
@@ -148,7 +155,13 @@ export function BrihDesk() {
         const res = await fetch("/api/passport");
         const data = await res.json();
         if (cancelled) return;
+        if (res.status === 401) {
+          router.push("/login?next=/app");
+          return;
+        }
         setPassport(data.passport);
+        setConnection(data.connection ?? null);
+        setMode(data.mode === "live" ? "live" : "mock");
         setServConfigured(Boolean(data.servConfigured));
         setGraphCount(Object.values((data.graphs ?? {}) as Record<string, string | null>).filter(Boolean).length);
       } catch {
@@ -160,7 +173,7 @@ export function BrihDesk() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [router]);
 
   function clearPayment(nextIntent = intent, commitSpend = true) {
     setError(null);
@@ -187,6 +200,11 @@ export function BrihDesk() {
         setError(err instanceof Error ? err.message : "Clearance failed");
       }
     });
+  }
+
+  async function refreshPassport() {
+    const p = await fetch("/api/passport").then((r) => r.json()).catch(() => null);
+    if (p?.passport) setPassport(p.passport);
   }
 
   async function requestPassportSession(send: boolean) {
@@ -332,6 +350,15 @@ export function BrihDesk() {
             >
               Open bench
             </Link>
+            <span className="hidden text-xs text-[var(--brih-mute)] sm:inline">{email}</span>
+            <form action={logout}>
+              <button
+                type="submit"
+                className="rounded-full border border-[var(--brih-line)] bg-white/60 px-3 py-1 text-xs text-[var(--brih-ink)] hover:border-[var(--brih-signal)]"
+              >
+                Log out
+              </button>
+            </form>
           </div>
         </div>
       </header>
@@ -545,6 +572,15 @@ export function BrihDesk() {
                 </p>
               )}
             </div>
+
+            <PassportConnect
+              mode={mode}
+              connection={connection}
+              onChange={(c) => {
+                setConnection(c);
+                void refreshPassport();
+              }}
+            />
 
             <div className="rounded-lg border border-[var(--brih-line)] bg-white/60 px-3 py-3 text-sm">
               <p className="font-medium text-[var(--brih-ink)]">

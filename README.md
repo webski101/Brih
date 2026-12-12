@@ -57,44 +57,31 @@ Open [http://127.0.0.1:43141](http://127.0.0.1:43141).
 | --- | --- | --- |
 | `SERV_API_KEY` | No | OpenServ console API key for live reasoning |
 | `SERV_MODEL` | No | Defaults to `gpt-5.4-mini` |
+| `AUTH_SECRET` | On Vercel | 32+ random characters. Signs login cookies and encrypts each user's saved Passport login |
+| `BLOB_READ_WRITE_TOKEN` | On Vercel | Set by connecting a **private** Vercel Blob store; holds accounts. Locally, accounts go in `.data/` |
 | `KITE_PASSPORT_MODE` | No | `mock` (default) or `live` |
 | `KITE_AGENT_ID` | No | Agent id shown on receipts |
-| `KITE_PASSPORT_SESSION_ID` | No | Live: pin one Passport session; blank picks the active one with most budget left |
 | `KPASS_BIN` | No | Live: path to `kpass` if not on `PATH` |
 | `KITE_PASSPORT_BASE_URL` | No | Live: Passport backend override (passed as `--base-url`) |
-| `KPASS_STATE` | No | Hosted live: your saved kpass login, packed by `npm run kpass:export` (secret) |
 | `KPASS_BUNDLE` | No | Set `1` to bundle kpass into the build even when not in live mode |
 | `KITE_SESSION_BUDGET_USDC` | No | Mock: demo budget (default `150`) |
 | `KITE_MAX_PER_TX_USDC` | No | Mock: demo max per tx (default `40`) |
 
-### Live Kite Passport
+### Accounts
 
-```bash
-curl -fsSL https://cli.gokite.ai/install.sh | bash   # installs kpass
-kpass login init --email you@example.com --output json
-kpass login verify --login-id <LOGIN_ID> --code <CODE> --output json
-kpass agent:register --type brih --output json
-```
+The home page is public; `/app` and `/bench` (and every API route) need an account. Sign up with an email and password; passwords are hashed with scrypt, and the login is a signed, httpOnly cookie. Each account gets its own demo Passport session in mock mode, and its own real Kite Passport in live mode.
 
-Approve a spending session for the agent (in the Passport dashboard or with `kpass session create`), set `KITE_PASSPORT_MODE=live`, and give intents a `paymentUrl` for the x402 endpoint to pay. Brih runs `kpass` server-side only and never passes user text through a shell.
+### Live Kite Passport: every user connects their own
 
-### Live Kite Passport on Vercel
+With `KITE_PASSPORT_MODE=live`, each signed-in user connects **their own** Kite Passport from the app ("Your Kite Passport" → Connect). Brih uses kpass's sign-in for machines with no browser:
 
-Vercel can't run `kpass login`, so Brih brings its own copy of kpass and your saved login:
+1. Brih runs `kpass login` for that user and shows them Kite's approval link.
+2. They sign in on Kite's page with their own Kite account (Brih never sees their Kite password or passkey). Kite shows a pairing code.
+3. They paste the code into Brih, which runs `kpass login pair --code …` and `kpass agent:register --type brih`.
 
-1. **kpass ships with the build.** When `KITE_PASSPORT_MODE=live`, `npm run build` first runs `scripts/fetch-kpass.sh`, which installs kpass with Kite's installer into `.kpass-bundle/`, and Next includes it with every server route.
-2. **Your login comes from a secret.** kpass keeps its login as files in `.kite-passport/`. Log in and approve a small session on your own computer, then pack that folder:
+kpass saves the login as files. After every kpass call Brih packs that user's files, encrypts them (AES-256-GCM, key from `AUTH_SECRET`, bound to the user's id) and stores them on that user's account only. Every kpass call runs in a fresh private folder holding only that user's login, which is deleted afterwards. A user with no connected Passport gets a "missing" session, so every payment they try is denied: nobody can spend from another person's Passport. Spending sessions are still approved by each user with their passkey ("Policy → Passport session").
 
-   ```bash
-   kpass login --output json            # approve in the browser
-   kpass agent:register --type brih --output json
-   kpass session create ...             # keep the budget small, e.g. $5
-   npm run kpass:export > kpass-state.txt
-   ```
-
-   Add the contents as a **Sensitive** Production env var named `KPASS_STATE`, set `KITE_PASSPORT_MODE=live` (and `KITE_PASSPORT_SESSION_ID` to pin the session), delete `kpass-state.txt`, and redeploy. At runtime Brih unpacks the login into `/tmp` and runs kpass with that folder as its home.
-
-This isn't a setup Kite documents. Anyone who can read the project's env vars can spend up to that session's budget, so keep sessions small and short. When the login or session expires, `/api/passport` shows the error; log in again locally, export again and update the secret.
+On Vercel, `npm run build` bundles kpass when `KITE_PASSPORT_MODE=live` (`scripts/fetch-kpass.sh`). Locally, install it with `curl -fsSL https://cli.gokite.ai/install.sh | bash` or point `KPASS_BIN` at it.
 
 ### Policy → Passport session
 

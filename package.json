@@ -8,11 +8,11 @@
     "build": "next build",
     "start": "next start -p 43141 -H 0.0.0.0",
     "lint": "eslint",
-    "test": "tsx --test 'src/**/*.test.ts'",
-    "kpass:export": "node scripts/export-kpass-state.mjs"
+    "test": "tsx --test 'src/**/*.test.ts'"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
+    "@vercel/blob": "^2.9.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.47.0",
@@ -36,5 +36,5 @@
     "tsx": "^4.23.15",
     "typescript": "^5"
   },
-  "description": "Brih \u2014 agent spend preflight. SERV decides ALLOW / CAP / DENY; Passport session limits enforce the rails."
+  "description": "Brih — agent spend preflight. SERV decides ALLOW / CAP / DENY; Passport session limits enforce the rails."
 }

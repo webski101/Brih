@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { kpassHome } from "./kpass-state";
 
 /**
  * Thin, typed wrapper around the Kite Passport CLI (`kpass`).
@@ -97,60 +96,55 @@ export function resolveKpassBin(env: Record<string, string | undefined> = proces
   return existsSync(bundled) ? bundled : "kpass";
 }
 
-/** Default runner: spawns the real `kpass` binary (path overridable with KPASS_BIN). */
-export const execKpass: KpassRunner = (args, opts) => {
-  const bin = resolveKpassBin();
-  const baseUrl = process.env.KITE_PASSPORT_BASE_URL;
-  const full = baseUrl ? [...args, "--base-url", baseUrl] : args;
-  let home: string | null;
-  try {
-    // A saved login from the KPASS_STATE secret, for hosts with no `kpass login`.
-    home = kpassHome();
-  } catch (err) {
-    return Promise.resolve({
-      exitCode: KPASS_EXIT.auth,
-      json: null,
-      stderr: err instanceof Error ? err.message : String(err),
-    });
-  }
-  return new Promise((resolve) => {
-    execFile(
-      // A runtime binary, not a project file: keep it out of Next's file tracing.
-      /* turbopackIgnore: true */ bin,
-      full,
-      {
-        timeout: opts?.timeoutMs ?? 60_000,
-        maxBuffer: 4 * 1024 * 1024,
-        cwd: home ?? undefined,
-        env: {
-          ...process.env,
-          ...(home ? { HOME: home } : {}),
-          // Never let kpass try to open a browser or upgrade itself from a server process.
-          KPASS_NO_BROWSER: "1",
-          KPASS_NO_UPDATE_CHECK: "1",
-          KPASS_AUTO_UPGRADE: "0",
+/**
+ * A runner for one person's kpass login. `home` is a private folder holding
+ * only that person's `.kite-passport/`; kpass runs with it as both HOME and
+ * working directory, so it can never see another user's login.
+ */
+export function makeKpassRunner(home: string): KpassRunner {
+  return (args, opts) => {
+    const bin = resolveKpassBin();
+    const baseUrl = process.env.KITE_PASSPORT_BASE_URL;
+    const full = baseUrl ? [...args, "--base-url", baseUrl] : args;
+    return new Promise((resolve) => {
+      execFile(
+        // A runtime binary, not a project file: keep it out of Next's file tracing.
+        /* turbopackIgnore: true */ bin,
+        full,
+        {
+          timeout: opts?.timeoutMs ?? 60_000,
+          maxBuffer: 4 * 1024 * 1024,
+          cwd: home,
+          env: {
+            ...process.env,
+            HOME: home,
+            // Never let kpass try to open a browser or upgrade itself from a server process.
+            KPASS_NO_BROWSER: "1",
+            KPASS_NO_UPDATE_CHECK: "1",
+            KPASS_AUTO_UPGRADE: "0",
+          },
         },
-      },
-      (err, stdout, stderr) => {
-        const code =
-          err && typeof (err as NodeJS.ErrnoException).code === "number"
-            ? ((err as unknown as { code: number }).code)
-            : err
-              ? KPASS_EXIT.network
-              : 0;
-        const missing =
-          err && (err as NodeJS.ErrnoException).code === "ENOENT"
-            ? `kpass CLI not found (looked for "${bin}"). Install it (curl -fsSL https://cli.gokite.ai/install.sh | bash), or on Vercel set KITE_PASSPORT_MODE=live so the build bundles it`
-            : "";
-        resolve({
-          exitCode: code,
-          json: parseJson(String(stdout ?? "")),
-          stderr: missing || String(stderr ?? ""),
-        });
-      },
-    );
-  });
-};
+        (err, stdout, stderr) => {
+          const code =
+            err && typeof (err as NodeJS.ErrnoException).code === "number"
+              ? ((err as unknown as { code: number }).code)
+              : err
+                ? KPASS_EXIT.network
+                : 0;
+          const missing =
+            err && (err as NodeJS.ErrnoException).code === "ENOENT"
+              ? `kpass CLI not found (looked for "${bin}"). Install it (curl -fsSL https://cli.gokite.ai/install.sh | bash), or on Vercel set KITE_PASSPORT_MODE=live so the build bundles it`
+              : "";
+          resolve({
+            exitCode: code,
+            json: parseJson(String(stdout ?? "")),
+            stderr: missing || String(stderr ?? ""),
+          });
+        },
+      );
+    });
+  };
+}
 
 /** Run a kpass command, always as JSON, and throw a KpassError on a non-zero exit. */
 export async function kpass(

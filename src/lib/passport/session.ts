@@ -72,8 +72,8 @@ export function missingSession(agentId: string, error: string): PassportSession 
 }
 
 /**
- * Read the agent's live Passport session.
- * Picks KITE_PASSPORT_SESSION_ID when set, otherwise the active session with the
+ * Read the agent's live Passport session (run with the user's own kpass login).
+ * Picks the given session id when set, otherwise the active session with the
  * most budget left. Never throws: a Passport problem becomes a "missing" session,
  * which every clearance path treats as a hard DENY.
  */
@@ -103,7 +103,7 @@ export async function readLiveSession(
     const message =
       err instanceof KpassError
         ? err.exitCode === 3
-          ? "kpass is not signed in or the agent is not registered. Run `kpass login` and `kpass agent:register`."
+          ? "Your Kite Passport login has expired or Brih's agent was removed. Reconnect Kite Passport."
           : err.message
         : err instanceof Error
           ? err.message

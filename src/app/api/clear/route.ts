@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { applyMockSpend, getPassportSession, passportMode } from "@/lib/kite";
-import { execKpass } from "@/lib/passport/kpass";
+import { requireApiUser } from "@/lib/auth/session";
+import { withUserKpass } from "@/lib/passport/user-kpass";
 import { settle } from "@/lib/passport/settle";
 import { preflightX402, type MerchantPrice } from "@/lib/passport/x402-preflight";
 import { clearWithServ, hasServKey } from "@/lib/serv";
@@ -27,10 +28,14 @@ const BodySchema = z.object({
 });
 
 export async function POST(req: Request) {
+  const me = await requireApiUser();
+  if (me instanceof NextResponse) return me;
+  const uid = me.user.id;
   try {
     const body = BodySchema.parse(await req.json());
     const mode = passportMode();
-    const passport = await getPassportSession();
+    // Always this user's own session: their own Passport when live, their own demo session otherwise.
+    const passport = await getPassportSession(me.user);
 
     // Live: the merchant's x402 challenge, not the agent's claim, sets the amount SERV clears.
     let intent = body.intent;
@@ -82,20 +87,30 @@ export async function POST(req: Request) {
         errorCode: null,
       };
     } else {
-      const out = await settle({
-        verdict: result.clearance.verdict,
-        approvedAmountUsdc: result.clearance.approvedAmountUsdc,
-        intent,
-        session: passport,
-        merchantPrice,
-        preflightError,
-        idempotencyKey: body.idempotencyKey ?? randomUUID(),
-        runner: execKpass,
-      });
+      const settleWith = (runner: Parameters<typeof settle>[0]["runner"]) =>
+        settle({
+          verdict: result.clearance.verdict,
+          approvedAmountUsdc: result.clearance.approvedAmountUsdc,
+          intent,
+          session: passport,
+          merchantPrice,
+          preflightError,
+          idempotencyKey: body.idempotencyKey ?? randomUUID(),
+          runner,
+        });
+      // Live: pay only with this user's own kpass login. Demo: no kpass is touched.
+      const out =
+        mode === "live" && me.user.passport?.status === "connected"
+          ? await withUserKpass(uid, async (runner) => ({ result: await settleWith(runner) }))
+          : await settleWith(async () => ({
+              exitCode: 3,
+              json: { error: "No Kite Passport connected for this account." },
+              stderr: "",
+            }));
       settlement = out.settlement;
       nextPassport =
         mode === "mock" && settlement.status === "settled" && settlement.paidUsdc
-          ? applyMockSpend(settlement.paidUsdc)
+          ? applyMockSpend(uid, settlement.paidUsdc)
           : out.session;
     }
 
