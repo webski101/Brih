@@ -14,9 +14,17 @@ const DESCRIPTION = "Brih test merchant: one fortune for $0.01";
 
 export type TestMerchantConfig = { payTo: string; facilitator: string };
 
-export function testMerchantConfig(env: Record<string, string | undefined> = process.env): TestMerchantConfig | null {
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+/**
+ * The merchant's own wallet, set once by the site operator. It never depends
+ * on who is paying: payer and receiver are always different parties.
+ */
+export function testMerchantConfig(
+  env: Record<string, string | undefined> = process.env,
+): TestMerchantConfig | null {
   const payTo = env.BRIH_TEST_MERCHANT_PAYTO?.trim();
-  if (!payTo || !/^0x[0-9a-fA-F]{40}$/.test(payTo)) return null;
+  if (!payTo || !ADDRESS.test(payTo)) return null;
   const facilitator = (env.X402_FACILITATOR_URL?.trim() || DEFAULT_FACILITATOR).replace(/\/+$/, "");
   return { payTo, facilitator };
 }

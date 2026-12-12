@@ -79,6 +79,8 @@ export async function POST(req: Request) {
         paidUsdc: null,
         asset: null,
         merchantPriceUsdc: merchantPrice?.priceUsdc ?? null,
+        merchantPayTo: merchantPrice?.payTo ?? null,
+        merchantNetwork: merchantPrice?.network ?? null,
         idempotencyKey: null,
         txHash: null,
         passportRef: null,

@@ -44,6 +44,8 @@ function base(input: SettleInput): Settlement {
     paidUsdc: null,
     asset: null,
     merchantPriceUsdc: input.merchantPrice?.priceUsdc ?? null,
+    merchantPayTo: input.merchantPrice?.payTo ?? null,
+    merchantNetwork: input.merchantPrice?.network ?? null,
     idempotencyKey: null,
     txHash: null,
     passportRef: null,

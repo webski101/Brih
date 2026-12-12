@@ -58,6 +58,16 @@ const EXPLORERS: Record<number, string> = {
   43114: "https://snowtrace.io/tx/",
 };
 
+function networkName(n: string) {
+  const names: Record<string, string> = {
+    "eip155:8453": "Base",
+    base: "Base",
+    "eip155:137": "Polygon",
+    "eip155:43114": "Avalanche",
+  };
+  return names[n] ?? n;
+}
+
 function SettlementLine({ settlement }: { settlement: Settlement }) {
   const explorer =
     settlement.txHash && settlement.chainId ? EXPLORERS[settlement.chainId] : null;
@@ -69,6 +79,12 @@ function SettlementLine({ settlement }: { settlement: Settlement }) {
         {settlement.merchantPriceUsdc != null &&
           ` · merchant price $${settlement.merchantPriceUsdc.toFixed(2)}`}
       </p>
+      {settlement.merchantPayTo && (
+        <p className="break-all">
+          Receiver: {settlement.merchantPayTo}
+          {settlement.merchantNetwork ? ` (${networkName(settlement.merchantNetwork)})` : ""}
+        </p>
+      )}
       <p className="opacity-80">{settlement.note}</p>
       {settlement.passportRef && <p>Passport ref: {settlement.passportRef}</p>}
       {settlement.txHash && (
@@ -106,6 +122,8 @@ export function BrihDesk({ email }: { email: string }) {
   const [sessionReq, setSessionReq] = useState<SessionRequest | null>(null);
   const [connection, setConnection] = useState<ConnectView | null>(null);
   const [mode, setMode] = useState<"mock" | "live">("mock");
+  const [walletAddress, setWalletAddress] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const drift = useMemo(
     () => (passport ? policyDrift(policy, passport) : null),
     [policy, passport],
@@ -154,6 +172,21 @@ export function BrihDesk({ email }: { email: string }) {
       cancelled = true;
     };
   }, [router]);
+
+  // The user's own Passport address on Base, once they're connected.
+  useEffect(() => {
+    if (mode !== "live" || connection?.status !== "connected") return;
+    let cancelled = false;
+    fetch("/api/passport/wallet")
+      .then((r) => r.json())
+      .then((d) => {
+        if (!cancelled && typeof d.address === "string") setWalletAddress(d.address);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, connection?.status]);
 
   function clearPayment(nextIntent = intent, commitSpend = true) {
     setError(null);
@@ -594,8 +627,24 @@ export function BrihDesk({ email }: { email: string }) {
                 Use the $0.01 test merchant
               </Button>
               <p className="mt-1 text-xs text-[var(--brih-mute)]">
-                Fills in Brih&apos;s own x402 test endpoint. Check and pay sends 0.01 USDC on Base from your Passport to the Brih test wallet.
+                Fills in Brih&apos;s own x402 test merchant. Check and pay sends 0.01 USDC on Base from your Passport to the merchant&apos;s wallet, which the receipt shows.
               </p>
+              {walletAddress && (
+                <p className="mt-2 break-all text-xs text-[var(--brih-mute)]">
+                  Your Passport wallet (Base, for receiving or topping up): <span className="font-mono text-[var(--brih-ink)]">{walletAddress}</span>{" "}
+                  <button
+                    type="button"
+                    className="underline"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(walletAddress);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1500);
+                    }}
+                  >
+                    {copied ? "Copied" : "Copy"}
+                  </button>
+                </p>
+              )}
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">

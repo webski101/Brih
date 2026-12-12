@@ -14,14 +14,14 @@ export const maxDuration = 120;
 
 /** Public on purpose: Kite's backend calls it with no Brih login. */
 async function handle(req: Request) {
+  const url = new URL(req.url);
   const cfg = testMerchantConfig();
   if (!cfg) {
     return NextResponse.json(
-      { error: "The Brih test merchant is not set up on this site (BRIH_TEST_MERCHANT_PAYTO is missing)." },
+      { error: "The Brih test merchant has no receiving wallet yet (the site operator sets BRIH_TEST_MERCHANT_PAYTO)." },
       { status: 503 },
     );
   }
-  const url = new URL(req.url);
   const resourceUrl = `${url.origin}${url.pathname}`;
   const challenge = (error?: string) => {
     const pr = paymentRequired(cfg, resourceUrl, error);
