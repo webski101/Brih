@@ -558,9 +558,14 @@ export async function clearWithServ(input: ClearInput): Promise<ClearOutcome> {
       injectionSuspected: g.injectionSuspected,
     };
   } catch (err) {
+    const e = err as { status?: number; message?: string; request_id?: string; requestID?: string };
+    console.error(
+      `[graph] clearance ${graphId} failed: status=${e.status ?? "?"} request=${e.request_id ?? e.requestID ?? "?"} ${String(e.message ?? err).slice(0, 300)}`,
+    );
     const fb = await clearSingleModelInner(input, { tokens: null });
     fb.trace = {
       ...fb.trace,
+      graphId: fb.trace.graphId ?? graphId,
       error: err instanceof Error ? err.message : String(err),
       note: `Graph call failed, fallback covered it. ${fb.trace.note}`,
     };
