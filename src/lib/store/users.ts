@@ -23,6 +23,8 @@ export type PassportLink = {
   /** "enter_pairing_code" when the user must type the code shown on the approval page. */
   action: string | null;
   expiresAt: string | null;
+  /** Session approval requests Brih sent to Kite, newest first, so an approval is found even after a reload. */
+  pendingSessionRequests?: string[];
   updatedAt: string;
 };
 

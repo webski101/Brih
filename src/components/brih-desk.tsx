@@ -240,17 +240,14 @@ export function BrihDesk({ email }: { email: string }) {
   }
 
   async function checkPassportApproval() {
-    if (!sessionReq?.requestId) return;
     setError(null);
     const res = await fetch(
-      `/api/passport/session?requestId=${encodeURIComponent(sessionReq.requestId)}`,
+      `/api/passport/session?requestId=${encodeURIComponent(sessionReq?.requestId ?? "")}`,
     );
     const data = await res.json();
     setSessionReq((prev) => ({ ...data, delegation: prev?.delegation ?? null }));
-    if (data.stage === "approved") {
-      const p = await fetch("/api/passport").then((r) => r.json());
-      setPassport(p.passport);
-    }
+    // Re-read the session either way: an approval Kite already recorded shows up in the session list.
+    await refreshPassport();
   }
 
   async function compilePolicy() {
@@ -419,9 +416,14 @@ export function BrihDesk({ email }: { email: string }) {
                   Your Passport is paired but can&apos;t spend yet. Brih asks Kite for a session with your policy&apos;s
                   limits, then you approve it with your passkey on Kite.
                 </p>
-                <Button size="sm" className="mt-2" onClick={() => requestPassportSession(true)}>
-                  Start spending session
-                </Button>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => requestPassportSession(true)}>
+                    Start spending session
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={checkPassportApproval}>
+                    I already approved one
+                  </Button>
+                </div>
               </div>
             )}
             <div className="mt-3 flex flex-wrap gap-2">
