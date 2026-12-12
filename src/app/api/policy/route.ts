@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireApiUser } from "@/lib/auth/session";
 import { z } from "zod";
 import { GraphPolicyOut, runGraph, visitsFromPath } from "@/lib/graph-runner";
 import { configuredGraphs, getGraphId } from "@/lib/graphs";
@@ -17,6 +18,8 @@ const BodySchema = z.object({
 });
 
 export async function POST(req: Request) {
+  const me = await requireApiUser();
+  if (me instanceof NextResponse) return me;
   try {
     const body = BodySchema.parse(await req.json());
     let compiled: CompiledPolicyResult;

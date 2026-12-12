@@ -132,7 +132,7 @@ describe("Passport session mapping", () => {
       { agentId: "a" },
     );
     assert.equal(auth.status, "missing");
-    assert.match(auth.error ?? "", /kpass login/);
+    assert.match(auth.error ?? "", /Reconnect Kite Passport/);
   });
 
   it("a missing Passport session makes the clearer DENY", () => {

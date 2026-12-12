@@ -1,17 +1,15 @@
-import { mkdirSync, writeFileSync, chmodSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 /**
- * Loads a saved Kite Passport login into a writable folder on a host where
- * nobody can run `kpass login` (for example a Vercel function).
+ * One person's Kite Passport login, as files.
  *
  * kpass keeps its login as plain files in `.kite-passport/` (config.json for
  * the user, agent.json for the agent token and session, plus session keys).
- * `scripts/export-kpass-state.mjs` packs that folder into one base64 string,
- * stored as the `KPASS_STATE` secret. Here it is unpacked under /tmp, and
- * kpass is run with that folder as both HOME and working directory, so a
- * global or a project install finds it.
+ * Brih packs that folder into a bundle after every kpass call, stores it
+ * encrypted on the user's own account, and unpacks it into a fresh folder
+ * the next time that same user needs kpass. Nobody else's login is ever
+ * unpacked for them.
  */
 
 export type KpassStateBundle = {
@@ -20,20 +18,26 @@ export type KpassStateBundle = {
   files: Record<string, string>;
 };
 
+const MAX_FILE = 64 * 1024;
+
+export function encodeKpassState(bundle: KpassStateBundle): string {
+  return Buffer.from(JSON.stringify(bundle)).toString("base64");
+}
+
 export function decodeKpassState(encoded: string): KpassStateBundle {
   let parsed: unknown;
   try {
     parsed = JSON.parse(Buffer.from(encoded.trim(), "base64").toString("utf8"));
   } catch {
-    throw new Error("KPASS_STATE is not valid: re-run scripts/export-kpass-state.mjs");
+    throw new Error("Saved Kite Passport login is not valid: connect Passport again");
   }
   const bundle = parsed as Partial<KpassStateBundle> | null;
   if (!bundle || bundle.v !== 1 || !bundle.files || typeof bundle.files !== "object") {
-    throw new Error("KPASS_STATE is not valid: re-run scripts/export-kpass-state.mjs");
+    throw new Error("Saved Kite Passport login is not valid: connect Passport again");
   }
   for (const [rel, data] of Object.entries(bundle.files)) {
     if (typeof data !== "string" || !isSafeRelative(rel)) {
-      throw new Error(`KPASS_STATE has an unsafe entry: ${JSON.stringify(rel)}`);
+      throw new Error(`Saved Kite Passport login has an unsafe entry: ${JSON.stringify(rel)}`);
     }
   }
   return bundle as KpassStateBundle;
@@ -56,20 +60,20 @@ export function writeKpassState(bundle: KpassStateBundle, home: string) {
   }
 }
 
-let prepared: { key: string; home: string } | null = null;
-
-/**
- * Returns the folder kpass should use as HOME and working directory, or null
- * when no KPASS_STATE is set (kpass then uses the host's own login).
- * Unpacks once per process; kpass may update the files afterwards (token
- * refresh), and those updates are kept until the instance is recycled.
- */
-export function kpassHome(env: Record<string, string | undefined> = process.env): string | null {
-  const encoded = env.KPASS_STATE?.trim();
-  if (!encoded) return null;
-  if (prepared && prepared.key === encoded) return prepared.home;
-  const home = env.KPASS_STATE_DIR || path.join(tmpdir(), "brih-kpass-home");
-  writeKpassState(decodeKpassState(encoded), home);
-  prepared = { key: encoded, home };
-  return home;
+/** Reads `<home>/.kite-passport/` back into a bundle (empty when kpass wrote nothing). */
+export function readKpassState(home: string): KpassStateBundle {
+  const root = path.join(home, ".kite-passport");
+  const files: Record<string, string> = {};
+  if (!existsSync(root)) return { v: 1, files };
+  (function walk(dir: string, prefix: string) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const abs = path.join(dir, entry.name);
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(abs, rel);
+      else if (entry.isFile() && statSync(abs).size <= MAX_FILE) {
+        files[rel] = readFileSync(abs).toString("base64");
+      }
+    }
+  })(root, "");
+  return { v: 1, files };
 }

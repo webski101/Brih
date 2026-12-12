@@ -47,3 +47,6 @@ agent-tools/
 /.kpass-bundle/
 /.kite-passport/
 kpass-state.txt
+
+# local account storage (npm run dev)
+/.data/

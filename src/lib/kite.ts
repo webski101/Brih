@@ -1,13 +1,16 @@
 import type { PassportSession } from "./types";
-import { execKpass, type KpassRunner } from "./passport/kpass";
-import { readLiveSession } from "./passport/session";
+import type { UserRecord } from "./store/users";
+import { missingSession, readLiveSession } from "./passport/session";
+import { withUserKpass, type UserKpassDeps } from "./passport/user-kpass";
 
 /**
  * Kite Passport entry point for Brih.
  *
- * KITE_PASSPORT_MODE=live reads the agent's real Passport spending session through
- * the `kpass` CLI and pays through it. Anything else keeps the in-memory demo
- * session, so the app still runs end to end without a Passport account.
+ * KITE_PASSPORT_MODE=live reads each signed-in user's OWN Passport spending
+ * session through the `kpass` CLI and pays through it, with only that user's
+ * saved login (see passport/user-kpass.ts). Anything else gives every user
+ * their own in-memory demo session, so the app runs end to end without a
+ * Passport account.
  */
 
 export type PassportMode = "mock" | "live";
@@ -20,20 +23,27 @@ function agentId() {
   return process.env.KITE_AGENT_ID ?? "agent_brih_demo";
 }
 
-/** In-memory demo spend for the mock Passport session (resets on cold start). */
-let mockSpentUsdc = 12.5;
+const DEFAULT_MOCK_SPENT = 12.5;
 
-export function getMockSession(): PassportSession {
-  const budget = Number(process.env.KITE_SESSION_BUDGET_USDC ?? 150);
+/** In-memory demo spend per user (resets on cold start). */
+const mockSpent = new Map<string, number>();
+
+function mockBudget() {
+  return Number(process.env.KITE_SESSION_BUDGET_USDC ?? 150);
+}
+
+export function getMockSession(uid: string): PassportSession {
+  const spent = mockSpent.get(uid) ?? DEFAULT_MOCK_SPENT;
+  const budget = mockBudget();
   const maxPerTx = Number(process.env.KITE_MAX_PER_TX_USDC ?? 40);
-  const remaining = Math.max(0, budget - mockSpentUsdc);
+  const remaining = Math.max(0, budget - spent);
   return {
     agentId: agentId(),
     mode: "mock",
     sessionId: null,
     taskSummary: null,
     budgetUsdc: budget,
-    spentUsdc: mockSpentUsdc,
+    spentUsdc: spent,
     remainingUsdc: remaining,
     maxPerTxUsdc: maxPerTx,
     expiresAt: new Date(Date.now() + 1000 * 60 * 60 * 6).toISOString(),
@@ -42,31 +52,41 @@ export function getMockSession(): PassportSession {
   };
 }
 
-/** The session Brih clears against: live Passport when configured, else the demo session. */
+/**
+ * The session Brih clears against for this user: their own live Passport
+ * when live, else their own demo session. A user who hasn't connected a
+ * Passport gets a "missing" session, which every clearance path DENYs.
+ */
 export async function getPassportSession(
-  runner: KpassRunner = execKpass,
+  user: Pick<UserRecord, "id" | "passport">,
+  deps?: UserKpassDeps,
 ): Promise<PassportSession> {
-  if (passportMode() === "live") {
-    return readLiveSession(runner, {
-      agentId: agentId(),
-      sessionId: process.env.KITE_PASSPORT_SESSION_ID || null,
-    });
+  if (passportMode() !== "live") return getMockSession(user.id);
+  if (user.passport?.status !== "connected") {
+    return missingSession(agentId(), "Connect your Kite Passport to pay from your own account.");
   }
-  return getMockSession();
+  const fallback = user.passport.agentId ?? agentId();
+  try {
+    return await withUserKpass(
+      user.id,
+      async (runner) => ({ result: await readLiveSession(runner, { agentId: fallback }) }),
+      deps,
+    );
+  } catch (err) {
+    return missingSession(fallback, err instanceof Error ? err.message : "Could not reach Kite Passport.");
+  }
 }
 
-/** Record spend on the demo session. Live spend is tracked by Passport itself. */
-export function applyMockSpend(amountUsdc: number): PassportSession {
-  mockSpentUsdc = Math.min(
-    Number(process.env.KITE_SESSION_BUDGET_USDC ?? 150),
-    mockSpentUsdc + amountUsdc,
-  );
-  return getMockSession();
+/** Record spend on the user's demo session. Live spend is tracked by Passport itself. */
+export function applyMockSpend(uid: string, amountUsdc: number): PassportSession {
+  const spent = mockSpent.get(uid) ?? DEFAULT_MOCK_SPENT;
+  mockSpent.set(uid, Math.min(mockBudget(), spent + amountUsdc));
+  return getMockSession(uid);
 }
 
-export function resetPassportSpend(seed = 12.5) {
-  mockSpentUsdc = seed;
-  return getMockSession();
+export function resetPassportSpend(uid: string, seed = DEFAULT_MOCK_SPENT) {
+  mockSpent.set(uid, seed);
+  return getMockSession(uid);
 }
 
 /**
