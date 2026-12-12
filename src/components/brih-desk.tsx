@@ -127,6 +127,7 @@ export function BrihDesk({ email }: { email: string }) {
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
+  const [sessionBusy, setSessionBusy] = useState(false);
   const drift = useMemo(
     () => (passport ? policyDrift(policy, passport) : null),
     [policy, passport],
@@ -225,6 +226,17 @@ export function BrihDesk({ email }: { email: string }) {
   }
 
   async function requestPassportSession(send: boolean) {
+    // One request at a time: parallel requests used to overwrite each other's session keys.
+    if (sessionBusy) return;
+    setSessionBusy(true);
+    try {
+      await doRequestPassportSession(send);
+    } finally {
+      setSessionBusy(false);
+    }
+  }
+
+  async function doRequestPassportSession(send: boolean) {
     setError(null);
     const res = await fetch("/api/passport/session", {
       method: "POST",
@@ -417,8 +429,8 @@ export function BrihDesk({ email }: { email: string }) {
                   limits, then you approve it with your passkey on Kite.
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Button size="sm" onClick={() => requestPassportSession(true)}>
-                    Start spending session
+                  <Button size="sm" disabled={sessionBusy} onClick={() => requestPassportSession(true)}>
+                    {sessionBusy ? "Asking Kite…" : "Start spending session"}
                   </Button>
                   <Button size="sm" variant="outline" onClick={checkPassportApproval}>
                     I already approved one
