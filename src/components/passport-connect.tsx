@@ -31,7 +31,9 @@ export function PassportConnect({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({
+        error: `Brih didn't answer (HTTP ${res.status}). Try again.`,
+      }));
       if (data.connection) onChange(data.connection as ConnectView);
       setNote(data.error ?? data.connection?.message ?? null);
       if (data.connection?.status === "connected") setCode("");
@@ -105,9 +107,11 @@ export function PassportConnect({
             <p>2. Once you have approved, press Check.</p>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" disabled={!!busy} onClick={() => step({ step: "check" }, "check")}>
-              {busy === "check" ? "Checking…" : "Check"}
-            </Button>
+            {!c.needsCode && (
+              <Button size="sm" variant="outline" disabled={!!busy} onClick={() => step({ step: "check" }, "check")}>
+                {busy === "check" ? "Checking…" : "Check"}
+              </Button>
+            )}
             <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => step({ step: "start" }, "start")}>
               Start over
             </Button>
