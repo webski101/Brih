@@ -64,6 +64,14 @@ function pick(obj: unknown, ...path: string[]): unknown {
   return cur;
 }
 
+function hostOf(url: string | undefined): string {
+  try {
+    return url ? new URL(url).host : "this merchant";
+  } catch {
+    return "this merchant";
+  }
+}
+
 function firstString(...vals: unknown[]): string | null {
   for (const v of vals) if (typeof v === "string" && v.length > 0) return v;
   return null;
@@ -257,7 +265,9 @@ export async function settle(input: SettleInput): Promise<SettleOutput> {
           status: err.outcomeUnknown ? "pending" : "failed",
           note: err.outcomeUnknown
             ? `Payment outcome pending at Passport; it may have gone through. ${err.message}`
-            : /no active session found/i.test(err.message)
+            : err.errorCode === "payment_target_forbidden" || /executable_catalog/i.test(err.message)
+              ? `Kite only lets Passport pay merchants listed in its service catalog, and ${hostOf(input.intent.paymentUrl)} isn't listed yet. Nothing was charged.`
+              : /no active session found/i.test(err.message)
               ? "Passport can't sign with this session from Brih (its key wasn't saved). Start a new spending session in Brih, approve it on Kite, then pay again. Nothing was charged."
               : `Passport refused the payment: ${err.message}`,
           idempotencyKey: input.idempotencyKey,
