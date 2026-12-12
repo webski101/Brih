@@ -4,10 +4,12 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 43141 -H 0.0.0.0",
+    "prebuild": "bash scripts/fetch-kpass.sh",
     "build": "next build",
     "start": "next start -p 43141 -H 0.0.0.0",
     "lint": "eslint",
-    "test": "tsx --test 'src/**/*.test.ts'"
+    "test": "tsx --test 'src/**/*.test.ts'",
+    "kpass:export": "node scripts/export-kpass-state.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
@@ -34,5 +36,5 @@
     "tsx": "^4.23.15",
     "typescript": "^5"
   },
-  "description": "Brih — agent spend preflight. SERV decides ALLOW / CAP / DENY; Passport session limits enforce the rails."
+  "description": "Brih \u2014 agent spend preflight. SERV decides ALLOW / CAP / DENY; Passport session limits enforce the rails."
 }

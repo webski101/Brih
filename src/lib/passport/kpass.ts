@@ -1,4 +1,7 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { kpassHome } from "./kpass-state";
 
 /**
  * Thin, typed wrapper around the Kite Passport CLI (`kpass`).
@@ -84,11 +87,32 @@ function parseJson(stdout: string): Record<string, unknown> | null {
   }
 }
 
+/** Where `scripts/fetch-kpass.sh` puts kpass during a hosted (Vercel) build. */
+export const BUNDLED_KPASS = path.join(".kpass-bundle", "bin", "kpass");
+
+/** KPASS_BIN, else the kpass shipped with the build, else `kpass` on PATH. */
+export function resolveKpassBin(env: Record<string, string | undefined> = process.env): string {
+  if (env.KPASS_BIN) return env.KPASS_BIN;
+  const bundled = path.join(/* turbopackIgnore: true */ process.cwd(), BUNDLED_KPASS);
+  return existsSync(bundled) ? bundled : "kpass";
+}
+
 /** Default runner: spawns the real `kpass` binary (path overridable with KPASS_BIN). */
 export const execKpass: KpassRunner = (args, opts) => {
-  const bin = process.env.KPASS_BIN || "kpass";
+  const bin = resolveKpassBin();
   const baseUrl = process.env.KITE_PASSPORT_BASE_URL;
   const full = baseUrl ? [...args, "--base-url", baseUrl] : args;
+  let home: string | null;
+  try {
+    // A saved login from the KPASS_STATE secret, for hosts with no `kpass login`.
+    home = kpassHome();
+  } catch (err) {
+    return Promise.resolve({
+      exitCode: KPASS_EXIT.auth,
+      json: null,
+      stderr: err instanceof Error ? err.message : String(err),
+    });
+  }
   return new Promise((resolve) => {
     execFile(
       // A runtime binary, not a project file: keep it out of Next's file tracing.
@@ -97,8 +121,15 @@ export const execKpass: KpassRunner = (args, opts) => {
       {
         timeout: opts?.timeoutMs ?? 60_000,
         maxBuffer: 4 * 1024 * 1024,
-        // Never let kpass try to open a browser from a server process.
-        env: { ...process.env, KPASS_NO_BROWSER: "1" },
+        cwd: home ?? undefined,
+        env: {
+          ...process.env,
+          ...(home ? { HOME: home } : {}),
+          // Never let kpass try to open a browser or upgrade itself from a server process.
+          KPASS_NO_BROWSER: "1",
+          KPASS_NO_UPDATE_CHECK: "1",
+          KPASS_AUTO_UPGRADE: "0",
+        },
       },
       (err, stdout, stderr) => {
         const code =
@@ -109,7 +140,7 @@ export const execKpass: KpassRunner = (args, opts) => {
               : 0;
         const missing =
           err && (err as NodeJS.ErrnoException).code === "ENOENT"
-            ? `kpass CLI not found (looked for "${bin}"). Install it: curl -fsSL https://cli.gokite.ai/install.sh | bash`
+            ? `kpass CLI not found (looked for "${bin}"). Install it (curl -fsSL https://cli.gokite.ai/install.sh | bash), or on Vercel set KITE_PASSPORT_MODE=live so the build bundles it`
             : "";
         resolve({
           exitCode: code,
