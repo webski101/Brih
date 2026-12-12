@@ -62,6 +62,8 @@ Open [http://127.0.0.1:43141](http://127.0.0.1:43141).
 | `KITE_PASSPORT_SESSION_ID` | No | Live: pin one Passport session; blank picks the active one with most budget left |
 | `KPASS_BIN` | No | Live: path to `kpass` if not on `PATH` |
 | `KITE_PASSPORT_BASE_URL` | No | Live: Passport backend override (passed as `--base-url`) |
+| `KPASS_STATE` | No | Hosted live: your saved kpass login, packed by `npm run kpass:export` (secret) |
+| `KPASS_BUNDLE` | No | Set `1` to bundle kpass into the build even when not in live mode |
 | `KITE_SESSION_BUDGET_USDC` | No | Mock: demo budget (default `150`) |
 | `KITE_MAX_PER_TX_USDC` | No | Mock: demo max per tx (default `40`) |
 
@@ -75,6 +77,24 @@ kpass agent:register --type brih --output json
 ```
 
 Approve a spending session for the agent (in the Passport dashboard or with `kpass session create`), set `KITE_PASSPORT_MODE=live`, and give intents a `paymentUrl` for the x402 endpoint to pay. Brih runs `kpass` server-side only and never passes user text through a shell.
+
+### Live Kite Passport on Vercel
+
+Vercel can't run `kpass login`, so Brih brings its own copy of kpass and your saved login:
+
+1. **kpass ships with the build.** When `KITE_PASSPORT_MODE=live`, `npm run build` first runs `scripts/fetch-kpass.sh`, which installs kpass with Kite's installer into `.kpass-bundle/`, and Next includes it with every server route.
+2. **Your login comes from a secret.** kpass keeps its login as files in `.kite-passport/`. Log in and approve a small session on your own computer, then pack that folder:
+
+   ```bash
+   kpass login --output json            # approve in the browser
+   kpass agent:register --type brih --output json
+   kpass session create ...             # keep the budget small, e.g. $5
+   npm run kpass:export > kpass-state.txt
+   ```
+
+   Add the contents as a **Sensitive** Production env var named `KPASS_STATE`, set `KITE_PASSPORT_MODE=live` (and `KITE_PASSPORT_SESSION_ID` to pin the session), delete `kpass-state.txt`, and redeploy. At runtime Brih unpacks the login into `/tmp` and runs kpass with that folder as its home.
+
+This isn't a setup Kite documents. Anyone who can read the project's env vars can spend up to that session's budget, so keep sessions small and short. When the login or session expires, `/api/passport` shows the error; log in again locally, export again and update the secret.
 
 ### Policy → Passport session
 

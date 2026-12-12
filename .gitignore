@@ -42,3 +42,8 @@ yarn-error.log*
 next-env.d.ts
 
 agent-tools/
+
+# bundled kpass CLI and exported Passport login
+/.kpass-bundle/
+/.kite-passport/
+kpass-state.txt
