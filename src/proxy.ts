@@ -15,9 +15,10 @@ export function proxy(request: NextRequest) {
   } catch {
     signedIn = false;
   }
-  if (signedIn) return NextResponse.next();
-
   const { pathname, search } = request.nextUrl;
+  // Signing in itself must work while logged out.
+  if (signedIn || pathname.startsWith("/api/auth/")) return NextResponse.next();
+
   if (pathname.startsWith("/api/")) {
     return NextResponse.json({ error: "Log in to use Brih." }, { status: 401 });
   }

@@ -30,9 +30,16 @@ export type UserRecord = {
   v: 1;
   id: string;
   email: string;
+  /** Empty for accounts that only sign in with Google. */
   passwordHash: string;
   createdAt: string;
   passport: PassportLink | null;
+  /** True once Google (or another provider) has confirmed the email belongs to this person. */
+  emailVerified?: boolean;
+  /** "google" when the account has signed in with Google. */
+  google?: { sub: string } | null;
+  /** Bumped to sign out every existing session for this account. */
+  sessionVersion?: number;
 };
 
 export type Stored = { user: UserRecord; etag: string };

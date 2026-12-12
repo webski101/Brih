@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { decoyHash, hashPassword, verifyPassword } from "@/lib/auth/password";
 import { authSecret, emailId, normalizeEmail } from "@/lib/auth/secret";
-import { createSessionToken, SESSION_COOKIE, SESSION_TTL_SECONDS } from "@/lib/auth/token";
+import { createSessionToken, SESSION_COOKIE, sessionCookieOptions } from "@/lib/auth/token";
 import { userStore, UserExistsError } from "@/lib/store/users";
 
 export type AuthFormState = { error?: string; email?: string } | undefined;
@@ -23,15 +23,9 @@ const LoginSchema = z.object({
   password: z.string().max(200),
 });
 
-async function startSession(uid: string, email: string) {
+async function startSession(uid: string, email: string, sv = 0) {
   const jar = await cookies();
-  jar.set(SESSION_COOKIE, createSessionToken({ uid, email }, authSecret()), {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    path: "/",
-    maxAge: SESSION_TTL_SECONDS,
-  });
+  jar.set(SESSION_COOKIE, createSessionToken({ uid, email, sv }, authSecret()), sessionCookieOptions());
 }
 
 /** Only same-site paths, so a crafted ?next= can't bounce users to another site. */
@@ -62,7 +56,7 @@ export async function signup(_prev: AuthFormState, form: FormData): Promise<Auth
     });
   } catch (err) {
     if (err instanceof UserExistsError) {
-      return { error: "That email already has an account. Log in instead.", email: typedEmail };
+      return { error: "That email already has an account. Log in instead (or Continue with Google).", email: typedEmail };
     }
     return { error: err instanceof Error ? err.message : "Sign up failed.", email: typedEmail };
   }
@@ -88,8 +82,13 @@ export async function login(_prev: AuthFormState, form: FormData): Promise<AuthF
   const ok = row
     ? await verifyPassword(parsed.data.password, row.user.passwordHash)
     : (await verifyPassword(parsed.data.password, await decoyHash()), false);
-  if (!row || !ok) return wrong;
-  await startSession(row.user.id, row.user.email);
+  if (!row || !ok) {
+    if (row && !row.user.passwordHash && row.user.google) {
+      return { error: "This account signs in with Google. Use Continue with Google.", email: typedEmail };
+    }
+    return wrong;
+  }
+  await startSession(row.user.id, row.user.email, row.user.sessionVersion ?? 0);
   redirect(safeNext(form.get("next")));
 }
 
