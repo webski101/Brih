@@ -574,6 +574,28 @@ export function BrihDesk({ email }: { email: string }) {
               <p className="mt-1 text-sm text-[var(--brih-mute)]">
                 One attempt. One verdict. Refusals are winning behavior.
               </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-3"
+                onClick={() =>
+                  setIntent({
+                    payee: "Brih test merchant",
+                    merchantId: "brih-test",
+                    amountUsdc: 0.01,
+                    reason: "Try one real $0.01 x402 payment",
+                    category: "api",
+                    paymentUrl: `${window.location.origin}/api/x402/test`,
+                    paymentMethod: "GET",
+                  })
+                }
+              >
+                Use the $0.01 test merchant
+              </Button>
+              <p className="mt-1 text-xs text-[var(--brih-mute)]">
+                Fills in Brih&apos;s own x402 test endpoint. Check and pay sends 0.01 USDC on Base from your Passport to the Brih test wallet.
+              </p>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
