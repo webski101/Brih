@@ -74,7 +74,7 @@ The home page is public; `/app` and `/bench` (and every API route) need an accou
 
 ### Live Kite Passport: every user connects their own
 
-With `KITE_PASSPORT_MODE=live`, each signed-in user connects **their own** Kite Passport from the app ("Your Kite Passport" → Connect). Brih uses kpass's sign-in for machines with no browser:
+By default, each signed-in user connects **their own** Kite Passport from the app ("Your Kite Passport" → Connect). Brih uses kpass's sign-in for machines with no browser:
 
 1. Brih runs `kpass login` for that user and shows them Kite's approval link.
 2. They sign in on Kite's page with their own Kite account (Brih never sees their Kite password or passkey). Kite shows a pairing code.
@@ -82,7 +82,7 @@ With `KITE_PASSPORT_MODE=live`, each signed-in user connects **their own** Kite 
 
 kpass saves the login as files. After every kpass call Brih packs that user's files, encrypts them (AES-256-GCM, key from `AUTH_SECRET`, bound to the user's id) and stores them on that user's account only. Every kpass call runs in a fresh private folder holding only that user's login, which is deleted afterwards. A user with no connected Passport gets a "missing" session, so every payment they try is denied: nobody can spend from another person's Passport. Spending sessions are still approved by each user with their passkey ("Policy → Passport session").
 
-On Vercel, `npm run build` bundles kpass when `KITE_PASSPORT_MODE=live` (`scripts/fetch-kpass.sh`). Locally, install it with `curl -fsSL https://cli.gokite.ai/install.sh | bash` or point `KPASS_BIN` at it.
+On Vercel, `npm run build` bundles kpass unless `KITE_PASSPORT_MODE=mock` (`scripts/fetch-kpass.sh`). Locally, install it with `curl -fsSL https://cli.gokite.ai/install.sh | bash` or point `KPASS_BIN` at it.
 
 ### Policy → Passport session
 
