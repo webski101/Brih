@@ -170,3 +170,12 @@ test("demo sessions are per user", async () => {
   assert.equal(getMockSession("u1").spentUsdc, 62.5);
   assert.equal(getMockSession("u2").spentUsdc, 12.5);
 });
+
+test("pairing codes typed on phones are cleaned up", async () => {
+  const { normalizePairingCode, PAIRING_CODE } = await import("./connect");
+  for (const typed of ["0tx4-1dbv", "0TX4–1DBV", "0TX4 — 1DBV ", "０TX4-1DBV"]) {
+    const c = normalizePairingCode(typed);
+    assert.equal(c, "0TX4-1DBV");
+    assert.ok(PAIRING_CODE.test(c));
+  }
+});

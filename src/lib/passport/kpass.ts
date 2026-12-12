@@ -154,8 +154,21 @@ export async function kpass(
 ): Promise<Record<string, unknown>> {
   const withJson = args.includes("--output") ? args : [...args, "--output", "json"];
   const result = await runner(withJson, opts);
+  const command = args.slice(0, 2).join(" ");
+  // One line per kpass call in the server logs, so failures can be traced.
+  // Only the command name, exit code and Kite's error text: never codes, tokens or output.
+  const env = result.json;
+  const line = `[kpass] ${command} exit=${result.exitCode}${
+    result.exitCode !== 0
+      ? ` error_code=${String(env?.error_code ?? "")} error=${JSON.stringify(
+          String(env?.error ?? env?.user_message ?? result.stderr ?? "").slice(0, 300),
+        )}`
+      : ` status=${String(env?.status ?? "")} action=${String(env?.action ?? "")}`
+  }`;
+  if (result.exitCode !== 0) console.error(line);
+  else console.log(line);
   if (result.exitCode !== 0) {
-    throw new KpassError(result, args.slice(0, 2).join(" "));
+    throw new KpassError(result, command);
   }
   return result.json ?? {};
 }

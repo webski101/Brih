@@ -55,6 +55,18 @@ function errMessage(err: unknown) {
       : "Kite Passport did not answer.";
 }
 
+/**
+ * Phones turn "-" into "–" or "—" and add spaces; Kite's codes are letters,
+ * digits and plain dashes, upper case.
+ */
+export function normalizePairingCode(code: string) {
+  return code
+    .normalize("NFKC")
+    .replace(/[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]/g, "-")
+    .replace(/\s+/g, "")
+    .toUpperCase();
+}
+
 /** Pairing codes as Kite shows them: letters, digits and dashes. */
 export const PAIRING_CODE = /^[A-Za-z0-9-]{4,32}$/;
 
@@ -97,7 +109,7 @@ export function pairConnect(code: string): KpassJob<ConnectView> {
     if (!link || link.status !== "pending") {
       return { result: viewOf(link, "Start connecting first.") };
     }
-    const trimmed = code.trim();
+    const trimmed = normalizePairingCode(code);
     if (!PAIRING_CODE.test(trimmed)) {
       return { result: viewOf(link, "That doesn't look like a pairing code. Copy it from the Kite approval page.") };
     }
