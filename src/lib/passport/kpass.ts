@@ -133,7 +133,7 @@ export function makeKpassRunner(home: string): KpassRunner {
                 : 0;
           const missing =
             err && (err as NodeJS.ErrnoException).code === "ENOENT"
-              ? `kpass CLI not found (looked for "${bin}"). Install it (curl -fsSL https://cli.gokite.ai/install.sh | bash), or on Vercel set KITE_PASSPORT_MODE=live so the build bundles it`
+              ? `kpass CLI not found (looked for "${bin}"). Install it (curl -fsSL https://cli.gokite.ai/install.sh | bash), or make sure the build ran scripts/fetch-kpass.sh`
               : "";
           resolve({
             exitCode: code,

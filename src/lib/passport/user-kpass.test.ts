@@ -129,7 +129,7 @@ test("each user connects and reads only their own Passport", async () => {
   const off = await withUserKpass(alice.id, disconnect, deps);
   assert.equal(off.status, "none");
   assert.equal((await store.get(alice.id))!.user.passport, null);
-  delete process.env.KITE_PASSPORT_MODE;
+  process.env.KITE_PASSPORT_MODE = "mock";
 });
 
 test("check finishes a browser sign-in and expired sign-ins reset", async () => {

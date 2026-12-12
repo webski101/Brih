@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start -p 43141 -H 0.0.0.0",
     "lint": "eslint",
-    "test": "tsx --test 'src/**/*.test.ts'"
+    "test": "KITE_PASSPORT_MODE=mock tsx --test 'src/**/*.test.ts'"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",

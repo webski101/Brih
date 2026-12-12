@@ -60,7 +60,7 @@ Open [http://127.0.0.1:43141](http://127.0.0.1:43141).
 | `AUTH_SECRET` | On Vercel | 32+ random characters. Signs login cookies and encrypts each user's saved Passport login |
 | `BLOB_READ_WRITE_TOKEN` | On Vercel | Set by connecting a **private** Vercel Blob store; holds accounts. Locally, accounts go in `.data/` |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | No | Turns on "Continue with Google" (OAuth client, redirect URI `https://<site>/api/auth/google/callback`) |
-| `KITE_PASSPORT_MODE` | No | `mock` (default) or `live` |
+| `KITE_PASSPORT_MODE` | No | Real Kite Passport by default. `mock` only for local testing (pretend session, no money moves) |
 | `KITE_AGENT_ID` | No | Agent id shown on receipts |
 | `KPASS_BIN` | No | Live: path to `kpass` if not on `PATH` |
 | `KITE_PASSPORT_BASE_URL` | No | Live: Passport backend override (passed as `--base-url`) |

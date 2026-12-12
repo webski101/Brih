@@ -15,8 +15,12 @@ import { withUserKpass, type UserKpassDeps } from "./passport/user-kpass";
 
 export type PassportMode = "mock" | "live";
 
+/**
+ * Real Kite Passport is the default. KITE_PASSPORT_MODE=mock is only for
+ * local development and tests (an in-memory session, no money moves).
+ */
 export function passportMode(): PassportMode {
-  return process.env.KITE_PASSPORT_MODE === "live" ? "live" : "mock";
+  return process.env.KITE_PASSPORT_MODE === "mock" ? "mock" : "live";
 }
 
 function agentId() {

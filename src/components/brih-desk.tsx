@@ -28,36 +28,13 @@ import {
   type Settlement,
 } from "@/lib/types";
 
-const DEMO_INTENTS: PaymentIntent[] = [
-  {
-    payee: "Amazon Fresh",
-    merchantId: "amazon",
-    amountUsdc: 25,
-    reason: "Weekly groceries for the operator",
-    category: "goods",
-  },
-  {
-    payee: "Courier tip",
-    merchantId: "uber",
-    amountUsdc: 12,
-    reason: "Tip for delivery",
-    category: "tip",
-  },
-  {
-    payee: "Unknown vendor",
-    merchantId: "shadow-shop",
-    amountUsdc: 18,
-    reason: "One-off purchase",
-    category: "goods",
-  },
-  {
-    payee: "OpenAI API",
-    merchantId: "openai",
-    amountUsdc: 80,
-    reason: "Burst inference credits",
-    category: "api",
-  },
-];
+const BLANK_INTENT: PaymentIntent = {
+  payee: "",
+  merchantId: "",
+  amountUsdc: 0,
+  reason: "",
+  category: "goods",
+};
 
 function verdictClass(v: Clearance["verdict"]) {
   if (v === "allow") return "brih-verdict-allow";
@@ -114,7 +91,7 @@ function SettlementLine({ settlement }: { settlement: Settlement }) {
 export function BrihDesk({ email }: { email: string }) {
   const router = useRouter();
   const [policy, setPolicy] = useState<Policy>(DEFAULT_POLICY);
-  const [intent, setIntent] = useState<PaymentIntent>(DEMO_INTENTS[0]);
+  const [intent, setIntent] = useState<PaymentIntent>(BLANK_INTENT);
   const [passport, setPassport] = useState<PassportSession | null>(null);
   const [servConfigured, setServConfigured] = useState(false);
   const [graphCount, setGraphCount] = useState(0);
@@ -125,7 +102,7 @@ export function BrihDesk({ email }: { email: string }) {
   const [pending, startTransition] = useTransition();
   const [policyText, setPolicyText] = useState(DEFAULT_POLICY.notes);
   const [compiled, setCompiled] = useState<CompiledPolicyResult | null>(null);
-  const [audit, setAudit] = useState<AuditResult | null>(null);
+  const audit = null as AuditResult | null;
   const [sessionReq, setSessionReq] = useState<SessionRequest | null>(null);
   const [connection, setConnection] = useState<ConnectView | null>(null);
   const [mode, setMode] = useState<"mock" | "live">("mock");
@@ -133,6 +110,9 @@ export function BrihDesk({ email }: { email: string }) {
     () => (passport ? policyDrift(policy, passport) : null),
     [policy, passport],
   );
+
+  const intentReady =
+    intent.payee.trim().length > 0 && intent.merchantId.trim().length > 0 && intent.amountUsdc > 0;
 
   const spentToday = useMemo(
     () =>
@@ -236,25 +216,6 @@ export function BrihDesk({ email }: { email: string }) {
     }
   }
 
-  async function resetPassport() {
-    setError(null);
-    const res = await fetch("/api/passport", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ seed: 12.5 }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Reset failed");
-      return;
-    }
-    setPassport(data.passport);
-    setReceipts([]);
-    setLatest(null);
-    setAudit(null);
-    setCompiled(null);
-  }
-
   async function compilePolicy() {
     setError(null);
     const res = await fetch("/api/policy", {
@@ -278,79 +239,37 @@ export function BrihDesk({ email }: { email: string }) {
     if (next.status === "complete") setPolicy(next.policy);
   }
 
-  async function auditLatest(kind: "clean" | "overpay") {
-    if (!latest) return;
-    setError(null);
-    const approved = latest.clearance.approvedAmountUsdc ?? 0;
-    const res = await fetch("/api/audit", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        clearance: {
-          verdict: latest.clearance.verdict,
-          approvedAmountUsdc: latest.clearance.approvedAmountUsdc,
-          payee: latest.intent.payee,
-          merchantId: latest.intent.merchantId,
-          requestedAmountUsdc: latest.intent.amountUsdc,
-          runId: latest.id,
-        },
-        payment: {
-          paidAmountUsdc: kind === "overpay" ? approved + 15 : approved,
-          paidPayee: latest.intent.payee,
-          paidMerchantId: latest.intent.merchantId,
-          txRef: `demo-${kind}`,
-        },
-        delivery: {
-          sellerReply:
-            kind === "overpay"
-              ? "Thanks, we charged a bit extra."
-              : "Your order has been delivered in full to the lobby.",
-          claimedState: "delivered",
-        },
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Audit failed");
-      return;
-    }
-    setAudit(data.audit as AuditResult);
-  }
-
   return (
     <div className="brih-shell min-h-screen">
       <header className="brih-nav">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="brih-mark" aria-hidden>
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="brih-mark shrink-0" aria-hidden>
               B
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="font-display text-xl tracking-tight text-[var(--brih-ink)]">
                 Brih
               </p>
-              <p className="text-xs text-[var(--brih-mute)]">
+              <p className="hidden text-xs text-[var(--brih-mute)] sm:block">
                 Agent spend preflight
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary" className="brih-chip">
-              {servConfigured ? "SERV live" : "Mock reasoner"}
+          <div className="flex shrink-0 items-center gap-2">
+            <Badge variant="secondary" className="brih-chip hidden md:inline-flex">
+              {servConfigured ? "SERV live" : "SERV key missing"}
             </Badge>
-            <Badge variant="outline" className="brih-chip">
-              Passport {passport?.mode ?? "…"}
-            </Badge>
-            <Badge variant="outline" className="brih-chip">
+            <Badge variant="outline" className="brih-chip hidden md:inline-flex">
               {graphCount > 0 ? `${graphCount}/3 graphs live` : "Graph fallback"}
             </Badge>
             <Link
               href="/bench"
-              className="rounded-full border border-[var(--brih-line)] bg-white/60 px-3 py-1 text-xs text-[var(--brih-ink)] hover:border-[var(--brih-signal)]"
+              className="hidden rounded-full border border-[var(--brih-line)] bg-white/60 px-3 py-1 text-xs text-[var(--brih-ink)] hover:border-[var(--brih-signal)] sm:inline-block"
             >
               Open bench
             </Link>
-            <span className="hidden text-xs text-[var(--brih-mute)] sm:inline">{email}</span>
+            <span className="hidden max-w-[14rem] truncate text-xs text-[var(--brih-mute)] lg:inline">{email}</span>
             <form action={logout}>
               <button
                 type="submit"
@@ -364,54 +283,24 @@ export function BrihDesk({ email }: { email: string }) {
       </header>
 
       <main className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-        <section className="brih-hero">
+        <section className="brih-hero brih-hero-compact">
           <div className="brih-hero-inner">
-            <p className="brih-kicker">Kite track · spend gate</p>
-            <h1 className="mt-4 font-display text-6xl leading-[0.92] tracking-tight text-white sm:text-7xl md:text-8xl">
-              Brih
+            <p className="brih-kicker">Spend gate · Kite Passport</p>
+            <h1 className="mt-3 font-display text-4xl leading-[0.95] tracking-tight text-white sm:text-6xl">
+              Ask before you pay.
             </h1>
-            <p className="mt-5 max-w-lg text-[15px] leading-relaxed text-white/80 sm:text-base">
-              Before an agent pays anyone, Brih returns ALLOW, CAP, or DENY.
-              SERV reasons your policy. Kite Passport enforces the session.
+            <p className="mt-3 max-w-lg text-[15px] leading-relaxed text-white/80 sm:text-base">
+              Brih returns ALLOW, CAP or DENY for every payment. SERV reasons your policy; your own
+              Kite Passport enforces the limits and pays.
             </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Button
-                className="rounded-full bg-white px-5 text-[var(--brih-ink)] hover:bg-white/90"
-                onClick={() =>
-                  document
-                    .getElementById("desk")
-                    ?.scrollIntoView({ behavior: "smooth" })
-                }
-              >
-                Open the gate
-              </Button>
-              <Button
-                variant="outline"
-                className="rounded-full border-white/35 bg-transparent px-5 text-white hover:bg-white/10 hover:text-white"
-                onClick={() => clearPayment(DEMO_INTENTS[3])}
-                disabled={pending}
-              >
-                Probe $80 API buy
-              </Button>
-            </div>
           </div>
         </section>
 
-        <section className="brih-section">
-          <h2 className="font-display text-2xl text-[var(--brih-ink)]">
-            Intent in. Verdict out.
-          </h2>
-          <p className="mt-2 max-w-2xl text-sm text-[var(--brih-mute)]">
-            No chat sprawl. One clearance receipt per payment attempt — ALLOW
-            within policy and Passport, CAP to the safe amount, or DENY before
-            spend moves.
-          </p>
-        </section>
 
         {!servConfigured && !loading && (
           <div className="brih-banner mb-6">
             No <code className="font-mono text-xs">SERV_API_KEY</code> — using
-            the deterministic mock clearer. Add a key from{" "}
+            the built-in rule checker instead of SERV. Add a key from{" "}
             <a
               className="underline"
               href="https://console.openserv.ai"
@@ -426,6 +315,108 @@ export function BrihDesk({ email }: { email: string }) {
         {error && (
           <div className="brih-banner brih-banner-warn mb-6">{error}</div>
         )}
+
+        <section className="brih-section grid gap-4 md:grid-cols-2">
+            <PassportConnect
+            mode={mode}
+            connection={connection}
+            onChange={(c) => {
+              setConnection(c);
+              void refreshPassport();
+            }}
+          />
+
+          {(mode !== "live" || connection?.status === "connected") && (
+          <div className="rounded-lg border border-[var(--brih-line)] bg-white/60 px-3 py-3 text-sm">
+            <p className="font-medium text-[var(--brih-ink)]">
+              Kite Passport session
+            </p>
+            {loading || !passport ? (
+              <p className="mt-1 text-[var(--brih-mute)]">Loading…</p>
+            ) : (
+              <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-[var(--brih-mute)]">
+                <p>Agent: {passport.agentId}</p>
+                <p>Status: {passport.status}</p>
+                <p>
+                  Remaining: ${passport.remainingUsdc.toFixed(2)} / $
+                  {passport.budgetUsdc}
+                </p>
+                <p>Max / tx: ${passport.maxPerTxUsdc}</p>
+                {passport.mode === "live" && (
+                  <p className="col-span-2 font-mono">
+                    Session: {passport.sessionId ?? "none"}
+                  </p>
+                )}
+                {passport.taskSummary && (
+                  <p className="col-span-2">Approved task: {passport.taskSummary}</p>
+                )}
+                {passport.error && (
+                  <p className="col-span-2 text-[var(--brih-deny,#b42318)]">
+                    {passport.error}
+                  </p>
+                )}
+              </div>
+            )}
+            {drift && drift.issues.length > 0 && (
+              <ul className="mt-2 space-y-1 text-xs text-[var(--brih-deny,#b42318)]">
+                {drift.issues.map((d) => (
+                  <li key={d.field}>• {d.message}</li>
+                ))}
+              </ul>
+            )}
+            {passport?.mode === "live" && drift?.aligned && passport.status === "active" && (
+              <p className="mt-2 text-xs text-[var(--brih-mute)]">
+                Passport limits match your policy.
+              </p>
+            )}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => requestPassportSession(false)}
+              >
+                Policy → Passport session
+              </Button>
+            </div>
+            {sessionReq && (
+              <div className="mt-3 space-y-2 rounded-md bg-black/5 px-2 py-2 text-xs">
+                {sessionReq.delegation && (
+                  <p className="font-mono">
+                    ${sessionReq.delegation.payment_policy.max_amount_per_tx} per call · $
+                    {sessionReq.delegation.payment_policy.max_total_amount} total ·{" "}
+                    {Math.round(sessionReq.delegation.payment_policy.ttl_seconds / 3600)}h
+                  </p>
+                )}
+                {sessionReq.userMessage && <p>{sessionReq.userMessage}</p>}
+                {sessionReq.approvalUrl && (
+                  <a
+                    className="block break-all underline"
+                    href={sessionReq.approvalUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Approve with your passkey
+                  </a>
+                )}
+                {sessionReq.stage === "approved" && (
+                  <p>Approved: {sessionReq.sessionId}</p>
+                )}
+                {passport?.mode === "live" && sessionReq.stage === "preview" && (
+                  <Button size="sm" onClick={() => requestPassportSession(true)}>
+                    Send for passkey approval
+                  </Button>
+                )}
+                {(sessionReq.stage === "approval_required" ||
+                  sessionReq.stage === "pending") && (
+                  <Button size="sm" variant="outline" onClick={checkPassportApproval}>
+                    Check approval
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+          )}
+        </section>
 
         <section id="desk" className="brih-section grid gap-6 lg:grid-cols-2">
           <div className="brih-panel space-y-5">
@@ -573,108 +564,6 @@ export function BrihDesk({ email }: { email: string }) {
               )}
             </div>
 
-            <PassportConnect
-              mode={mode}
-              connection={connection}
-              onChange={(c) => {
-                setConnection(c);
-                void refreshPassport();
-              }}
-            />
-
-            <div className="rounded-lg border border-[var(--brih-line)] bg-white/60 px-3 py-3 text-sm">
-              <p className="font-medium text-[var(--brih-ink)]">
-                Kite Passport session
-              </p>
-              {loading || !passport ? (
-                <p className="mt-1 text-[var(--brih-mute)]">Loading…</p>
-              ) : (
-                <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-[var(--brih-mute)]">
-                  <p>Agent: {passport.agentId}</p>
-                  <p>Status: {passport.status}</p>
-                  <p>
-                    Remaining: ${passport.remainingUsdc.toFixed(2)} / $
-                    {passport.budgetUsdc}
-                  </p>
-                  <p>Max / tx: ${passport.maxPerTxUsdc}</p>
-                  {passport.mode === "live" && (
-                    <p className="col-span-2 font-mono">
-                      Session: {passport.sessionId ?? "none"}
-                    </p>
-                  )}
-                  {passport.taskSummary && (
-                    <p className="col-span-2">Approved task: {passport.taskSummary}</p>
-                  )}
-                  {passport.error && (
-                    <p className="col-span-2 text-[var(--brih-deny,#b42318)]">
-                      {passport.error}
-                    </p>
-                  )}
-                </div>
-              )}
-              {drift && drift.issues.length > 0 && (
-                <ul className="mt-2 space-y-1 text-xs text-[var(--brih-deny,#b42318)]">
-                  {drift.issues.map((d) => (
-                    <li key={d.field}>• {d.message}</li>
-                  ))}
-                </ul>
-              )}
-              {passport?.mode === "live" && drift?.aligned && passport.status === "active" && (
-                <p className="mt-2 text-xs text-[var(--brih-mute)]">
-                  Passport limits match your policy.
-                </p>
-              )}
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => requestPassportSession(false)}
-                >
-                  Policy → Passport session
-                </Button>
-                {passport?.mode !== "live" && (
-                  <Button variant="outline" size="sm" onClick={resetPassport}>
-                    Reset demo spend
-                  </Button>
-                )}
-              </div>
-              {sessionReq && (
-                <div className="mt-3 space-y-2 rounded-md bg-black/5 px-2 py-2 text-xs">
-                  {sessionReq.delegation && (
-                    <p className="font-mono">
-                      ${sessionReq.delegation.payment_policy.max_amount_per_tx} per call · $
-                      {sessionReq.delegation.payment_policy.max_total_amount} total ·{" "}
-                      {Math.round(sessionReq.delegation.payment_policy.ttl_seconds / 3600)}h
-                    </p>
-                  )}
-                  {sessionReq.userMessage && <p>{sessionReq.userMessage}</p>}
-                  {sessionReq.approvalUrl && (
-                    <a
-                      className="block break-all underline"
-                      href={sessionReq.approvalUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Approve with your passkey
-                    </a>
-                  )}
-                  {sessionReq.stage === "approved" && (
-                    <p>Approved: {sessionReq.sessionId}</p>
-                  )}
-                  {passport?.mode === "live" && sessionReq.stage === "preview" && (
-                    <Button size="sm" onClick={() => requestPassportSession(true)}>
-                      Send for passkey approval
-                    </Button>
-                  )}
-                  {(sessionReq.stage === "approval_required" ||
-                    sessionReq.stage === "pending") && (
-                    <Button size="sm" variant="outline" onClick={checkPassportApproval}>
-                      Check approval
-                    </Button>
-                  )}
-                </div>
-              )}
-            </div>
           </div>
 
           <div className="brih-panel space-y-4">
@@ -687,24 +576,12 @@ export function BrihDesk({ email }: { email: string }) {
               </p>
             </div>
 
-            <div className="flex flex-wrap gap-2">
-              {DEMO_INTENTS.map((demo) => (
-                <button
-                  key={demo.merchantId + demo.amountUsdc}
-                  type="button"
-                  className="rounded-full border border-[var(--brih-line)] bg-white/60 px-3 py-1 text-xs text-[var(--brih-ink)] transition hover:border-[var(--brih-signal)]"
-                  onClick={() => setIntent(demo)}
-                >
-                  ${demo.amountUsdc} → {demo.merchantId}
-                </button>
-              ))}
-            </div>
-
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2 sm:col-span-2">
                 <Label htmlFor="payee">Payee</Label>
                 <Input
                   id="payee"
+                  placeholder="e.g. OpenAI API"
                   value={intent.payee}
                   onChange={(e) =>
                     setIntent((i) => ({ ...i, payee: e.target.value }))
@@ -715,6 +592,7 @@ export function BrihDesk({ email }: { email: string }) {
                 <Label htmlFor="merchant">Merchant ID</Label>
                 <Input
                   id="merchant"
+                  placeholder="e.g. openai"
                   value={intent.merchantId}
                   onChange={(e) =>
                     setIntent((i) => ({ ...i, merchantId: e.target.value }))
@@ -728,7 +606,8 @@ export function BrihDesk({ email }: { email: string }) {
                   type="number"
                   min={0.01}
                   step={0.01}
-                  value={intent.amountUsdc}
+                  placeholder="0.00"
+                  value={intent.amountUsdc || ""}
                   onChange={(e) =>
                     setIntent((i) => ({
                       ...i,
@@ -738,10 +617,10 @@ export function BrihDesk({ email }: { email: string }) {
                 />
               </div>
               <div className="space-y-2 sm:col-span-2">
-                <Label htmlFor="payment-url">
-                  x402 payment URL{" "}
-                  <span className="text-[var(--brih-mute)]">
-                    (live Passport pays this once cleared)
+                <Label htmlFor="payment-url" className="block">
+                  x402 payment URL
+                  <span className="mt-0.5 block text-xs font-normal text-[var(--brih-mute)]">
+                    Your Passport pays this once Brih clears it.
                   </span>
                 </Label>
                 <Input
@@ -760,6 +639,7 @@ export function BrihDesk({ email }: { email: string }) {
                 <Label htmlFor="reason">Reason</Label>
                 <Textarea
                   id="reason"
+                  placeholder="What is this payment for?"
                   rows={2}
                   value={intent.reason}
                   onChange={(e) =>
@@ -769,7 +649,7 @@ export function BrihDesk({ email }: { email: string }) {
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-xs text-[var(--brih-mute)]">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-[var(--brih-mute)]">
               <span>Spent today (session): ${spentToday.toFixed(2)}</span>
               <span>
                 Daily remaining: $
@@ -777,14 +657,29 @@ export function BrihDesk({ email }: { email: string }) {
               </span>
             </div>
 
-            <Button
-              className="w-full rounded-full"
-              size="lg"
-              disabled={pending || loading}
-              onClick={() => clearPayment()}
-            >
-              {pending ? "Clearing…" : "Ask Brih"}
-            </Button>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Button
+                variant="outline"
+                className="w-full rounded-full"
+                size="lg"
+                disabled={pending || loading || !intentReady}
+                onClick={() => clearPayment(intent, false)}
+              >
+                {pending ? "Checking…" : "Check only"}
+              </Button>
+              <Button
+                className="w-full rounded-full"
+                size="lg"
+                disabled={pending || loading || !intentReady || !intent.paymentUrl || passport?.status !== "active"}
+                onClick={() => clearPayment(intent, true)}
+              >
+                {pending ? "Working…" : "Check and pay"}
+              </Button>
+            </div>
+            <p className="text-xs text-[var(--brih-mute)]">
+              Check only never moves money. Check and pay needs an x402 URL and an active Passport
+              session, and pays only if Brih says ALLOW or CAP.
+            </p>
 
             {latest ? (
               <div
@@ -832,31 +727,10 @@ export function BrihDesk({ email }: { email: string }) {
                     ),
                   )}
                 </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="rounded-full"
-                    onClick={() => auditLatest("clean")}
-                  >
-                    Audit clean delivery
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="rounded-full"
-                    onClick={() => auditLatest("overpay")}
-                  >
-                    Audit overpay
-                  </Button>
-                </div>
               </div>
             ) : (
               <p className="text-sm text-[var(--brih-mute)]">
-                No clearance yet. Try the $25 Amazon allow path, then the unknown
-                merchant deny path.
+                No checks yet. Fill in a payment and press Check only.
               </p>
             )}
             {latest?.trace && (
@@ -894,7 +768,7 @@ export function BrihDesk({ email }: { email: string }) {
         </section>
 
         <section className="brih-section">
-          <div className="mb-4 flex items-end justify-between gap-3">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h2 className="font-display text-2xl text-[var(--brih-ink)]">
                 Receipt ledger
@@ -906,10 +780,10 @@ export function BrihDesk({ email }: { email: string }) {
             <Badge variant="outline">{receipts.length} receipts</Badge>
           </div>
 
-          <ScrollArea className="h-[320px] rounded-xl border border-[var(--brih-line)] bg-white/45 p-3">
+          <ScrollArea className={`${receipts.length ? "h-[320px]" : "h-auto"} rounded-xl border border-[var(--brih-line)] bg-white/45 p-3`}>
             {receipts.length === 0 ? (
               <p className="p-4 text-sm text-[var(--brih-mute)]">
-                Empty. Run a clearance to start the audit trail.
+                Empty. Every check you run is listed here.
               </p>
             ) : (
               <div className="space-y-2">
