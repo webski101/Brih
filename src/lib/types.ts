@@ -86,6 +86,10 @@ export type Settlement = {
   asset: string | null;
   /** Price the merchant's x402 challenge asked for (live), if Brih preflighted it. */
   merchantPriceUsdc: number | null;
+  /** Who receives the money: the payTo wallet from the merchant's own x402 quote. */
+  merchantPayTo?: string | null;
+  /** Network of that quote, e.g. eip155:8453 (Base). */
+  merchantNetwork?: string | null;
   idempotencyKey: string | null;
   /** On-chain settlement hash, from the Passport response or its activity feed. */
   txHash: string | null;
