@@ -35,7 +35,7 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           error:
-            "Demo mode: this site runs a demo Passport session for each account. Connecting a real Kite Passport is turned on when the site runs with KITE_PASSPORT_MODE=live.",
+            "This copy of Brih runs in local test mode (KITE_PASSPORT_MODE=mock), so real Kite Passports are off.",
           connection: viewOf(me.user.passport),
         },
         { status: 409 },

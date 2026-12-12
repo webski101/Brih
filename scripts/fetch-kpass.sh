@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Bundles the Kite Passport CLI (kpass) into the build so live mode can run on
 # a host where nothing is installed, such as Vercel. Runs before `next build`
-# (npm "prebuild"). Does nothing unless KITE_PASSPORT_MODE=live or KPASS_BUNDLE=1.
+# (npm "prebuild"). Live is the default, so it runs unless KITE_PASSPORT_MODE=mock
+# (set KPASS_BUNDLE=1 to bundle anyway).
 set -euo pipefail
 
-if [[ "${KITE_PASSPORT_MODE:-mock}" != "live" && "${KPASS_BUNDLE:-}" != "1" ]]; then
+if [[ "${KITE_PASSPORT_MODE:-live}" == "mock" && "${KPASS_BUNDLE:-}" != "1" ]]; then
   exit 0
 fi
 

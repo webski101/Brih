@@ -87,8 +87,9 @@ export default async function Landing() {
             ))}
           </ol>
           <p className="mt-6 max-w-2xl text-sm text-[var(--brih-mute)]">
-            Every account gets its own Passport. One person&apos;s agents can never spend from another
-            person&apos;s Passport, and until you connect yours, Brih runs a demo session for you.
+            Every account uses its own Kite Passport. One person&apos;s agents can never spend from
+            another person&apos;s Passport, and nothing is paid until you connect yours and approve a
+            spending session with your passkey.
           </p>
         </section>
       </main>

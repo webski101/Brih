@@ -47,8 +47,7 @@ export function PassportConnect({
       <div className="rounded-lg border border-dashed border-[var(--brih-line)] bg-white/40 px-3 py-3 text-xs text-[var(--brih-mute)]">
         <p className="text-sm font-medium text-[var(--brih-ink)]">Your Kite Passport</p>
         <p className="mt-1">
-          Demo mode: you have your own demo session below, separate from every other account.
-          Connecting a real Kite Passport turns on when this site runs in live mode.
+          Local test mode (KITE_PASSPORT_MODE=mock): a pretend session, no money moves.
         </p>
       </div>
     );
@@ -62,10 +61,10 @@ export function PassportConnect({
       {(!c || c.status === "none") && (
         <>
           <p className="mt-1 text-xs text-[var(--brih-mute)]">
-            Connect your own Passport so your agents pay from your account, inside the limits you
-            approve. Brih never sees your Kite password or passkey.
+            Start here. Connect your own Passport so your agents pay from your account, inside the
+            limits you approve. Brih never sees your Kite password or passkey.
           </p>
-          <Button size="sm" className="mt-3" disabled={!!busy} onClick={() => step({ step: "start" }, "start")}>
+          <Button size="sm" className="mt-3 w-full sm:w-auto" disabled={!!busy} onClick={() => step({ step: "start" }, "start")}>
             {busy === "start" ? "Opening Kite…" : "Connect Kite Passport"}
           </Button>
         </>
@@ -84,7 +83,7 @@ export function PassportConnect({
             <>
               <p>2. Paste the pairing code Kite shows you:</p>
               <form
-                className="flex gap-2"
+                className="flex flex-col gap-2 sm:flex-row"
                 onSubmit={(e) => {
                   e.preventDefault();
                   void step({ step: "pair", code }, "pair");

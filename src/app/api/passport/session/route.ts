@@ -26,7 +26,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         stage: "preview",
         delegation: policyToDelegation(body.policy),
-        userMessage: "Demo mode: set KITE_PASSPORT_MODE=live to send this to Kite Passport for passkey approval.",
+        userMessage: "Local test mode (KITE_PASSPORT_MODE=mock): nothing is sent to Kite Passport.",
         approvalUrl: null,
         requestId: null,
         sessionId: null,
