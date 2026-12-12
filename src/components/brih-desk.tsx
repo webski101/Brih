@@ -412,13 +412,25 @@ export function BrihDesk({ email }: { email: string }) {
                 Passport limits match your policy.
               </p>
             )}
+            {passport?.mode === "live" && passport.status !== "active" && !sessionReq?.approvalUrl && (
+              <div className="mt-3 rounded-md border border-[var(--brih-line)] bg-amber-50 px-3 py-2 text-xs">
+                <p className="font-medium text-[var(--brih-ink)]">Next: start a spending session</p>
+                <p className="mt-1 text-[var(--brih-mute)]">
+                  Your Passport is paired but can&apos;t spend yet. Brih asks Kite for a session with your policy&apos;s
+                  limits, then you approve it with your passkey on Kite.
+                </p>
+                <Button size="sm" className="mt-2" onClick={() => requestPassportSession(true)}>
+                  Start spending session
+                </Button>
+              </div>
+            )}
             <div className="mt-3 flex flex-wrap gap-2">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => requestPassportSession(false)}
               >
-                Policy → Passport session
+                Preview session limits
               </Button>
             </div>
             {sessionReq && (
@@ -438,7 +450,7 @@ export function BrihDesk({ email }: { email: string }) {
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Approve with your passkey
+                    1. Approve with your passkey on Kite →
                   </a>
                 )}
                 {sessionReq.stage === "approved" && (
@@ -452,7 +464,7 @@ export function BrihDesk({ email }: { email: string }) {
                 {(sessionReq.stage === "approval_required" ||
                   sessionReq.stage === "pending") && (
                   <Button size="sm" variant="outline" onClick={checkPassportApproval}>
-                    Check approval
+                    2. I approved it, check now
                   </Button>
                 )}
               </div>
@@ -622,7 +634,13 @@ export function BrihDesk({ email }: { email: string }) {
                 variant="outline"
                 size="sm"
                 className="mt-3"
-                onClick={() =>
+                onClick={() => {
+                  // The built-in test shop is trusted: add it to this user's allowlist so the rules let it through.
+                  setPolicy((p) =>
+                    p.allowedMerchants.split(",").map((m) => m.trim().toLowerCase()).includes("brih-test")
+                      ? p
+                      : { ...p, allowedMerchants: [p.allowedMerchants.trim(), "brih-test"].filter(Boolean).join(",") },
+                  );
                   setIntent({
                     payee: "Brih test merchant",
                     merchantId: "brih-test",
@@ -631,8 +649,8 @@ export function BrihDesk({ email }: { email: string }) {
                     category: "api",
                     paymentUrl: `${window.location.origin}/api/x402/test`,
                     paymentMethod: "GET",
-                  })
-                }
+                  });
+                }}
               >
                 Use the $0.01 test merchant
               </Button>

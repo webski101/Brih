@@ -27,7 +27,8 @@ export function configuredGraphs(): Record<BrihGraphName, string | null> {
 function getClient(): OpenAI | null {
   const key = process.env.SERV_API_KEY;
   if (!key) return null;
-  return new OpenAI({ apiKey: key, baseURL: SERV_BASE, timeout: 60_000 });
+  // Retries are done below (with logging), so the SDK must not retry on its own too.
+  return new OpenAI({ apiKey: key, baseURL: SERV_BASE, timeout: 60_000, maxRetries: 0 });
 }
 
 export type GraphCallResult = {
@@ -50,7 +51,11 @@ export async function callGraph(
   if (!client) throw new Error("SERV_API_KEY is not set; cannot call a graph.");
   const started = Date.now();
   let lastErr: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // OpenServ answers a transient graph failure with a 5xx ("Graph run failed. Please retry."),
+  // so retry those with a short backoff before Brih falls back.
+  const delays = [0, 800, 2000];
+  for (let attempt = 0; attempt < delays.length; attempt++) {
+    if (delays[attempt]) await new Promise((r) => setTimeout(r, delays[attempt]));
     try {
       const response = await client.responses.create({
         model: graphId,
@@ -79,6 +84,7 @@ export async function callGraph(
     } catch (err) {
       lastErr = err;
       const status = (err as { status?: number }).status;
+      console.error(`[graph] ${graphId} attempt ${attempt + 1} failed: status=${status ?? "?"} ${String((err as Error).message ?? err).slice(0, 200)}`);
       if (status && status < 500) break; // only retry platform 5xx
     }
   }
