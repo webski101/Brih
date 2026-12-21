@@ -100,6 +100,18 @@ export type Settlement = {
   chainId: number | null;
   merchantStatus: number | null;
   errorCode: string | null;
+  /** Where the money stands when a payment didn't settle cleanly (see payment-outcome.ts). */
+  funds?: "none" | "unknown" | "held" | "charged" | null;
+  /** Whether this payment may be sent again, and with which idempotency key. */
+  retry?: "new_key" | "same_key" | "after_fix" | "never" | null;
+  /** What the payer can do now. */
+  nextStep?: string | null;
+  /** A Kite page that helps with the next step (https only). */
+  link?: string | null;
+  /** Kite payment id of a held or pending payment, to check its result later. */
+  paymentId?: string | null;
+  /** Kite's results for earlier held payments that arrived with this reply. */
+  updates?: string[];
 };
 
 export const GraphStepKindSchema = z.enum(["script", "decision", "agent"]);
