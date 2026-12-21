@@ -9,6 +9,7 @@ import { PassportConnect } from "@/components/passport-connect";
 import { OwnerSettings } from "@/components/owner-settings";
 import type { ConnectView } from "@/lib/passport/connect";
 import { policyDrift, type PassportDelegation } from "@/lib/passport/delegation";
+import { nextPayAttempt, rememberOutcome, type RetryMemory } from "@/lib/passport/retry-guard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,6 +54,67 @@ type SessionRequest = {
   errorCode: string | null;
 };
 
+const RETRY_STORAGE = "brih.payment-retry.v1";
+
+/** Payments Kite says may only be resent with the same key, or not at all. Kept across reloads. */
+function loadRetryMemory(): RetryMemory {
+  try {
+    const saved = JSON.parse(localStorage.getItem(RETRY_STORAGE) ?? "{}");
+    return saved && typeof saved === "object" ? (saved as RetryMemory) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveRetryMemory(next: RetryMemory) {
+  try {
+    localStorage.setItem(RETRY_STORAGE, JSON.stringify(next));
+  } catch {
+    // Private mode or storage full: nothing to keep.
+  }
+}
+
+const FUNDS_TEXT: Record<NonNullable<Settlement["funds"]>, string> = {
+  none: "Nothing was charged.",
+  unknown: "Money may have moved: result not known yet.",
+  held: "Money is held by Kite until it decides.",
+  charged: "Money was charged.",
+};
+
+/** Asks Kite for the result of a held payment. Read-only: never pays again. */
+function HeldPaymentCheck({ paymentId }: { paymentId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+  async function check() {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/passport/payment?paymentId=${encodeURIComponent(paymentId)}`);
+      const data = await res.json();
+      if (!res.ok) setResult(data.error || "Could not check the payment.");
+      else {
+        const msgs = Array.isArray(data.messages) ? data.messages.join(" ") : "";
+        setResult(
+          data.status === "decided"
+            ? `Decided${data.outcome ? ` (${String(data.outcome).replace(/_/g, " ")})` : ""}. ${msgs}`
+            : `Still held. ${msgs}`,
+        );
+      }
+    } catch {
+      setResult("Could not check the payment.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="space-y-1">
+      <Button size="sm" variant="outline" disabled={busy} onClick={check}>
+        {busy ? "Checking with Kite…" : "Check result"}
+      </Button>
+      {result && <p>{result}</p>}
+    </div>
+  );
+}
+
 const EXPLORERS: Record<number, string> = {
   8453: "https://basescan.org/tx/",
   137: "https://polygonscan.com/tx/",
@@ -88,6 +150,21 @@ function SettlementLine({ settlement }: { settlement: Settlement }) {
         </p>
       )}
       <p className="opacity-80">{settlement.note}</p>
+      {settlement.funds && settlement.status !== "settled" && <p>{FUNDS_TEXT[settlement.funds]}</p>}
+      {settlement.nextStep && <p>Next: {settlement.nextStep}</p>}
+      {settlement.link && (
+        <p>
+          <a className="underline" href={settlement.link} target="_blank" rel="noreferrer">
+            Open on Kite
+          </a>
+        </p>
+      )}
+      {settlement.updates?.map((u) => (
+        <p key={u}>Earlier payment: {u}</p>
+      ))}
+      {settlement.paymentId && settlement.funds === "held" && settlement.mode === "live" && (
+        <HeldPaymentCheck paymentId={settlement.paymentId} />
+      )}
       {settlement.passportRef && <p>Passport ref: {settlement.passportRef}</p>}
       {settlement.txHash && (
         <p className="break-all">
@@ -195,6 +272,11 @@ export function BrihDesk({ email }: { email: string }) {
 
   function clearPayment(nextIntent = intent, commitSpend = true) {
     setError(null);
+    const attempt = commitSpend ? nextPayAttempt(loadRetryMemory(), nextIntent) : null;
+    if (attempt && !attempt.ok) {
+      setError(attempt.reason);
+      return;
+    }
     startTransition(async () => {
       try {
         const res = await fetch("/api/clear", {
@@ -205,10 +287,13 @@ export function BrihDesk({ email }: { email: string }) {
             policy,
             spentTodayUsdc: spentToday,
             commitSpend,
+            // Same key as the unfinished attempt, so Kite can never pay this twice.
+            ...(attempt?.ok && attempt.idempotencyKey ? { idempotencyKey: attempt.idempotencyKey } : {}),
           }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Clearance failed");
+        if (commitSpend) saveRetryMemory(rememberOutcome(loadRetryMemory(), nextIntent, data.receipt?.settlement));
         setLatest(data.receipt);
         setReceipts((prev) => [data.receipt, ...prev]);
         setPassport(data.passport);
