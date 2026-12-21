@@ -1,5 +1,6 @@
 import type { PassportSession, PaymentIntent, Settlement } from "../types";
 import { kpass, KpassError, type KpassRunner } from "./kpass";
+import { explainExecuteError, paymentUpdates } from "./payment-outcome";
 import { toPassportSession, usd } from "./session";
 import type { MerchantPrice } from "./x402-preflight";
 
@@ -244,22 +245,25 @@ export async function settle(input: SettleInput): Promise<SettleOutput> {
         passportRef: ref,
         chainId: Number.isFinite(chainId) ? chainId : null,
         merchantStatus: Number.isFinite(merchantStatus) ? merchantStatus : null,
+        updates: paymentUpdates(res),
       },
       session: nextSession,
     };
   } catch (err) {
     if (err instanceof KpassError) {
       const details = (err.envelope?.details ?? {}) as Record<string, unknown>;
+      const o = explainExecuteError(err);
       return {
         settlement: {
           ...out,
-          // Exit 7: Passport sent a signed payment whose result isn't known yet. Never retry with a new key.
-          status: err.outcomeUnknown ? "pending" : "failed",
-          note: err.outcomeUnknown
-            ? `Payment outcome pending at Passport; it may have gone through. ${err.message}`
-            : /no active session found/i.test(err.message)
-              ? "Passport can't sign with this session from Brih (its key wasn't saved). Start a new spending session in Brih, approve it on Kite, then pay again. Nothing was charged."
-              : `Passport refused the payment: ${err.message}`,
+          status: o.status,
+          note: o.note,
+          funds: o.funds,
+          retry: o.retry,
+          nextStep: o.nextStep,
+          link: o.link,
+          paymentId: o.paymentId,
+          updates: paymentUpdates(err.envelope),
           idempotencyKey: input.idempotencyKey,
           txHash: firstString(details.tx_hash),
           passportRef: firstString(details.payment_id),
@@ -273,6 +277,10 @@ export async function settle(input: SettleInput): Promise<SettleOutput> {
         ...out,
         status: "failed",
         note: err instanceof Error ? err.message : "Passport payment failed.",
+        // Brih couldn't tell whether kpass sent anything, so only the same key is safe.
+        funds: "unknown",
+        retry: "same_key",
+        nextStep: "Press Check and pay again: Brih resends the same payment, so it can't be charged twice.",
         idempotencyKey: input.idempotencyKey,
       },
       session: input.session,

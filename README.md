@@ -33,6 +33,19 @@ Most agent wallets either over-trust the model or drown you in chat. Brih is a g
 
 Every receipt carries the settlement: Passport session id, amount paid, the activity id and the on-chain tx hash. Payments use an idempotency key, and an unknown outcome (Passport exit 7) is recorded as `pending` and never retried with a new key.
 
+### When Kite refuses or can't finish a payment
+
+Every user pays from their own Passport, so a refusal has to say, in plain words, what happened to *their* money. Brih reads Kite's exit code, `error_code` and `details.outcome` (`src/lib/passport/payment-outcome.ts`) and puts four things on the receipt:
+
+| Field | Values | Meaning |
+| --- | --- | --- |
+| `funds` | `none` · `unknown` · `held` · `charged` | Where the payer's money stands |
+| `retry` | `new_key` · `same_key` · `after_fix` · `never` | Whether Brih may send this payment again, and how |
+| `nextStep` | text | What the payer can do now (fund the wallet, start a new session, pick a catalog merchant…) |
+| `link` | https URL | Kite's own top-up or allowance page, when Kite gave one |
+
+Examples: a merchant outside Kite's executable catalog (`payment_target_forbidden`) is `none` / `after_fix`; an unknown outcome is `unknown` / `same_key`; a merchant that failed after being paid (`merchant_failed_held`) is `held` / `never`. The desk remembers `same_key` and `never` outcomes per payment intent, so pressing **Check and pay** again resends with the same idempotency key, or refuses, and can never pay twice. A held payment gets a **Check result** button that asks Kite for the decision (`kpass session updates`, read-only). Results of earlier held payments that Kite attaches to a later reply (`payment_updates`) are shown on that receipt.
+
 Without `SERV_API_KEY`, Brih uses a deterministic mock clearer so the product still runs end-to-end.
 
 ## Stack
@@ -103,6 +116,7 @@ On the desk, **Policy → Passport session** previews the request (nothing is se
 - `POST /api/passport/session` — `{ policy, send }` → Passport session request from the policy (preview, or passkey approval link)
 - `GET /api/passport/session?requestId=req_…` — has the owner approved it yet
 - `POST /api/clear` — policy + intent → clearance receipt. With `commitSpend: true` the verdict is settled through Passport; pass `idempotencyKey` to make retries safe.
+- `GET /api/passport/payment?paymentId=…` — result of one of your own held or pending Passport payments (never pays)
 
 ## Tests
 
